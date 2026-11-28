@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-11-28T17:21:08Z",
+  "report_date": "20261129",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "fa1bfcea76d2e31bf36849ca48ee1486c36f2519"
+  },
+  "github": {
+    "run_id": "46169902208",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "4f6e47cd76061d38a5dce6946248406351a701206bea5f15ff7aeb7fab7b2ed9",
+      "size_bytes": 148880,
+      "record_count": 605
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "f362a7fff775f391b8a090e2d20ce5efc440c934cfbadf808637b60df506fae6",
+      "size_bytes": 14362,
+      "record_count": 12
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "99613d522df11c06f3bad42398c85910cddbfe887bb3a719b3ffc223ad439ee9",
+      "size_bytes": 18720,
+      "record_count": 12
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "15dc81cf402213ded3372dbe88fa471a905a8bf51b5c1263f33adfce7603e508",
+      "file_count": 14,
+      "size_bytes": 2983373
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "be42da71b30e204bebe8c9b65240bb92cb5860ec1bb9ad1ce2227ce12f06368c",
+      "size_bytes": 2689940,
+      "record_count": 1739
+    },
+    "diff_report": {
+      "path": "reports/2026/11/diff_msdata_20261129.md",
+      "sha256": "7150ac8a7785f7473279a19a16a4b3f8b4c3914769cbba8ce2a8298470034e28",
+      "size_bytes": 2747
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261129-run-46169902208",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261129-run-46169902208",
+    "asset_name": "raw_snapshot_20261129_run46169902208.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261129-run-46169902208"
+  }
+}
