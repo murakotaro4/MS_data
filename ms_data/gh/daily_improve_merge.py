@@ -16,10 +16,10 @@ from urllib.parse import quote
 
 from ms_data.gh import pr_payload
 from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_review_merge import merge_pull_request
 from ms_data.gh.auto_review_pr import resolve_review_since
 from ms_data.gh.gh_json import login_of
 from ms_data.gh.outputs import append_step_summary, write_github_output
+from ms_data.gh.pr_merge import merge_pull_request
 
 MERGE_LABEL = "daily-improve-merge"
 HEAD_REF_PREFIX = "claude/"
