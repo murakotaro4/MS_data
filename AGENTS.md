@@ -14,7 +14,7 @@
     - `validation/`: スキーマ・契約検証（validate_* / verify_snapshot_restore）
     - `audit/`: 監査・巻き戻り検出（audit_* / detect_msdata_rollbacks）
     - `reporting/`: レポート生成・整理（report_msdata_diff / msdata_diff_model / rendering / build_atwiki_quality_report / build_source_excerpt / build_update_mail_body / prune_reports）
-    - `gh/`: GitHub 連携（auto_review_gate / auto_review_merge / daily_improve_merge / cleanup_auto_update_prs / post_merge_assets / notify_failure / notify_override_due / issue_upsert / repo_labels / gh_json / outputs）
+    - `gh/`: GitHub 連携（auto_review_gate / auto_review_merge / pr_merge(共通 merge 経路) / daily_improve_merge / cleanup_auto_update_prs / post_merge_assets / notify_failure / notify_override_due / issue_upsert / repo_labels / gh_json / outputs）
     - `notify/`: メール送信（send_gmail）
     - `tasks.py`: 全ターゲットのディスパッチャ（ワークフロー・開発者の共通入口）
   - `tests/`: ユニットテスト
@@ -122,7 +122,7 @@
 - ゲート（`ms_data/gh/daily_improve_merge.py`、すべて満たしたときだけマージ）:
   - PR が open・非 Draft（手動起動ではラベル付き）、base が `main`、head が同一リポジトリの `claude/` 始まりのブランチ（`data/auto-update-*` は対象外）、作成者がリポジトリ所有者。
   - 現在の HEAD に対して Codex の終端シグナル（指摘なし受領コメントまたは HEAD 宛てレビュー）があり、未解決の有効な指摘が 0 件（`auto_review_gate.evaluate` と同じ基準。since は `resolve_review_since`）。
-  - 同一 HEAD・ブランチの最新 pull_request `ci.yml` が completed/success（`merge_pull_request` の共通 merge 経路。`--match-head-commit` で HEAD を固定し、マージ後に head ブランチを削除）。
+  - 同一 HEAD・ブランチの最新 pull_request `ci.yml` が completed/success（`ms_data/gh/pr_merge.py` の `merge_pull_request` による共通 merge 経路。`--match-head-commit` で HEAD を固定し、マージ後に head ブランチを削除）。
 - 停止時（手動起動）: API・マージ処理の例外（`error_<例外名>`）を含め、停止理由を PR にコメントし、ラベルを外してジョブを失敗にする。自動判定では、例外だけをジョブ失敗として残し、PR へのコメントはしない。
 - 影響範囲: `data/auto-update-*` の自動レビュー・マージ（`auto review merge`）には影響しない。`github.token` によるマージのため、main への push で `ci` は起動しない（PR 上の CI 成功をゲートにしている）。
 

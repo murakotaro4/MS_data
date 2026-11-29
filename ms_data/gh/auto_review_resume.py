@@ -29,6 +29,7 @@ from ms_data.gh.auto_review_pr import (
     select_resume_candidates,
 )
 from ms_data.gh.outputs import append_step_summary, write_github_output
+from ms_data.gh.pr_merge import merge_pull_request
 
 if TYPE_CHECKING:
     from ms_data.gh.auto_review_merge import GitHubClient
@@ -48,7 +49,6 @@ def _merge_and_notify(
     # auto_review_merge は本モジュールを再公開するため遅延 import する。
     from ms_data.gh.auto_review_merge import (
         dispatch_post_merge_notify,
-        merge_pull_request,
         post_recovered_comment,
     )
 
