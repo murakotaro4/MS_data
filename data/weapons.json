@@ -2658,7 +2658,7 @@
   {"ms_name": "ナラティブガンダム［B装備］", "kind": "副兵装", "name": "有線式遠隔攻撃端末x2［設置］", "levels": [1, 2, 3], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/4571.html"},
   {"ms_name": "ナラティブガンダム［C装備］", "kind": "主兵装", "category": "射撃", "name": "NG［C装備］用B・ライフル", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
   {"ms_name": "ナラティブガンダム［C装備］", "kind": "主兵装", "category": "格闘", "name": "NG［C装備］用B・サーベルx2", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
-  {"ms_name": "ナラティブガンダム［C装備］", "kind": "副兵装", "name": "60mmバルカン砲x2", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
+  {"ms_name": "ナラティブガンダム［C装備］", "kind": "副兵装", "name": "NG［C装備］用60mmV砲x2", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
   {"ms_name": "ナラティブガンダム［C装備］", "kind": "副兵装", "name": "シールド装着型ビーム・キャノン", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
   {"ms_name": "ナラティブガンダム［C装備］", "kind": "副兵装", "name": "シールド装着型ミサイルx4", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
   {"ms_name": "ナラティブガンダム［C装備］", "kind": "副兵装", "name": "NG［C装備］用打撃", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5403.html"},
