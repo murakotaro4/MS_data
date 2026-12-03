@@ -574,6 +574,13 @@
     "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/263.html"
   },
   {
+    "name": "衝撃分散装甲［耐ビーム］",
+    "level": 1,
+    "rarity": 3,
+    "category": "防御系",
+    "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/263.html"
+  },
+  {
     "name": "高性能走行制御機構",
     "level": 1,
     "rarity": 1,
@@ -673,6 +680,13 @@
   },
   {
     "name": "コネクティングシステム［汎用Ⅰ型］",
+    "level": 1,
+    "rarity": 3,
+    "category": "移動系",
+    "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/263.html"
+  },
+  {
+    "name": "謎の電子回路",
     "level": 1,
     "rarity": 3,
     "category": "移動系",
