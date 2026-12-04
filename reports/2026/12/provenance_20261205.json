@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-04T17:45:54Z",
+  "report_date": "20261205",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "2b8512d4719dcfb6b213d0972c3f7a53bda900dc"
+  },
+  "github": {
+    "run_id": "47389667450",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "ec74ba652a8fafc9b31b4684be46b0ccd7ecd0a53e0848c8a848e5527b2a2789",
+      "size_bytes": 149164,
+      "record_count": 606
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "a7ef5e901deceeb1c017953c45e784eb0f3576cd42e9fc7e1750f555aff93273",
+      "size_bytes": 39333,
+      "record_count": 33
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "c230a752a61b3e33919068be06d378dd946207c42ed187706ca4e09f556c8098",
+      "size_bytes": 51202,
+      "record_count": 33
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "625ca31ba8780680f5e47f640e4d623a42de25d1774c6b8be4dd382642938ff9",
+      "file_count": 30,
+      "size_bytes": 5652467
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "2961cc853181714bc232cf02cf3306d0444bbde161d10f068c8906a272b72d27",
+      "size_bytes": 2691055,
+      "record_count": 1740
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261205.md",
+      "sha256": "0efbf49a030ca97601a7f541c9e4d622fc06b1279d36337b06ae4db225620462",
+      "size_bytes": 2052
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261205-run-47389667450",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261205-run-47389667450",
+    "asset_name": "raw_snapshot_20261205_run47389667450.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261205-run-47389667450"
+  }
+}
