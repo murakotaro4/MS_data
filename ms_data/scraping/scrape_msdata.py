@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import sys
 import time
@@ -53,6 +54,7 @@ from bs4 import BeautifulSoup
 
 from ms_data.core import paths
 from ms_data.core.dates import JST
+from ms_data.core.env import parse_finite_float
 from ms_data.core.labels import apply_key_aliases, clean_text, normalize_row_label
 from ms_data.core.ms_names import normalize_ms_base_name, normalize_ms_name
 from ms_data.core.paths import OFFICIAL_OVERRIDES_DIR
@@ -387,7 +389,12 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
     detail_fetch_state: dict[str, dict[str, Any]] | None = None
     stale_detail_seconds: int | None = None
     if stale_detail_days is not None:
-        stale_detail_seconds = int(float(stale_detail_days) * 86400)
+        seconds = (
+            parse_finite_float(stale_detail_days, name="stale_detail_days") * 86400
+        )
+        if not math.isfinite(seconds):
+            raise ValueError(f"stale_detail_days out of range: {stale_detail_days!r}")
+        stale_detail_seconds = int(seconds)
     if stale_detail_days is not None or revalidate:
         detail_fetch_state = load_detail_fetch_state(
             Path(
@@ -403,7 +410,9 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
         freshness_window_seconds=parse_ttl(args.freshness_window),
         force_full=args.force_full,
         revalidate=revalidate,
-        min_age_coverage=float(args.min_age_coverage),
+        min_age_coverage=parse_finite_float(
+            args.min_age_coverage, name="min_age_coverage"
+        ),
         detail_fetch_state=detail_fetch_state,
         stale_detail_seconds=stale_detail_seconds,
     )

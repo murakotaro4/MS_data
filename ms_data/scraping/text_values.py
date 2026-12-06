@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
+from ms_data.core.env import parse_finite_float
 from ms_data.core.labels import clean_text
 
 ATWIKI_BASE = "https://w.atwiki.jp"
@@ -97,7 +98,7 @@ def parse_ttl(s: str) -> int:
         return 7 * 24 * 3600
     m = re.fullmatch(r"(\d+)([smhd]?)", s)
     if not m:
-        return int(float(s))
+        return int(parse_finite_float(s, name="ttl"))
     val = int(m.group(1))
     unit = m.group(2) or "s"
     return val * _SECONDS_PER_UNIT.get(unit, 1)

@@ -12,7 +12,10 @@ from typing import Any
 
 from ms_data.core import paths
 from ms_data.core.dates import JST
-from ms_data.core.json_io import load_json_or_default
+from ms_data.core.json_io import (
+    load_json_dict_or_default,
+    load_json_list_or_default,
+)
 from ms_data.core.records import load_records_by_name
 from ms_data.gh.outputs import append_step_summary, write_github_output
 from ms_data.pipeline import update_msdata
@@ -418,11 +421,11 @@ def main(argv: list[str] | None = None) -> int:
         before_records=before_records,
         lifecycle_metadata=lifecycle_metadata,
         today=audit_date(args.today),
-        index=load_json_or_default(args.index, []),
-        fetch_state=load_json_or_default(args.detail_fetch_state, {}),
-        selection_time=load_json_or_default(args.changed_meta, {}).get("generated_at"),
+        index=load_json_list_or_default(args.index),
+        fetch_state=load_json_dict_or_default(args.detail_fetch_state),
+        selection_time=load_json_dict_or_default(args.changed_meta).get("generated_at"),
         source_slot_audit=(
-            load_json_or_default(args.source_slot_audit, {})
+            load_json_dict_or_default(args.source_slot_audit)
             if args.source_slot_audit
             else None
         ),
