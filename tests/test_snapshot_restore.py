@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from ms_data.pipeline.restore_snapshot import create_snapshot, restore_snapshot
 from ms_data.pipeline.restore_snapshot import main as restore_snapshot_main
-from ms_data.pipeline.restore_snapshot import restore_snapshot
 from ms_data.validation import verify_snapshot_restore
 
 
@@ -29,6 +29,41 @@ def test_restore_snapshot_restores_cache_and_reports(tmp_path):
     assert (tmp_path / "out/reports/provenance_20260531.json").read_text(
         encoding="utf-8"
     ) == "{}"
+
+
+def test_create_snapshot_round_trips_through_restore(tmp_path, monkeypatch):
+    """作成と復元は対: 存在するファイル・ディレクトリ配下を同じ相対位置へ戻す。"""
+    monkeypatch.chdir(tmp_path)
+    files = {
+        "cache/index.json": b"[]\n",
+        "cache/html/a/page.html": b"<html></html>",
+        "reports/2026/12/diff_msdata_20261206.md": "差分".encode(),
+    }
+    for name, content in files.items():
+        path = Path(name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+
+    archived = create_snapshot(
+        Path("out/snapshot.tar.xz"),
+        [
+            Path("cache/html"),
+            Path("cache/index.json"),
+            Path("cache/missing.json"),
+            Path("reports/2026/12/diff_msdata_20261206.md"),
+        ],
+    )
+
+    assert archived == [
+        "cache/html",
+        "cache/index.json",
+        "reports/2026/12/diff_msdata_20261206.md",
+    ]
+    restored = restore_snapshot(Path("out/snapshot.tar.xz"), Path("restored"))
+    assert set(files) <= set(restored)
+    assert "cache/missing.json" not in restored
+    for name, content in files.items():
+        assert (Path("restored") / name).read_bytes() == content
 
 
 def test_restore_snapshot_rejects_path_traversal(tmp_path):

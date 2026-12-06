@@ -414,3 +414,27 @@ def _select_fast(
             _append_selected(item, reasons, selected, reason_counts)
 
     return _finish(selected, reason_counts, meta)
+
+
+# セマンティック変化のないページのパースを省略（--changed-only）しても安全な選定理由。
+# これ以外（新規・コスト変更・stale_detail_cache 等）はレコード再生成が必要。
+# 期限確認ページ（official_override_due）は details 内で強制取得・解析するため、
+# 他の候補の最適化を妨げない。
+CHANGED_ONLY_SAFE_REASONS = frozenset({"recent_update", "official_override_due"})
+
+
+def can_use_changed_only(changed_index: list[dict], meta: dict) -> bool:
+    """detect-changed の結果が --changed-only での詳細取得に安全かを判定する。
+
+    fast_path でない、または CHANGED_ONLY_SAFE_REASONS 以外の理由が混ざっている
+    場合は、セマンティック変化なしでもレコード再生成が必要なため使えない。
+    """
+    if not bool(meta.get("fast_path", False)):
+        return False
+    for item in changed_index:
+        reasons = item.get("change_reasons")
+        if not isinstance(reasons, list):
+            return False
+        if set(reasons) - CHANGED_ONLY_SAFE_REASONS:
+            return False
+    return True

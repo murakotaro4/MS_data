@@ -4,7 +4,8 @@
 各 task_* 関数が1ターゲットに対応し、環境変数で入出力パスや動作を
 上書きできる（例: `MSDATA=path/to.json uv run python -m ms_data.tasks validate`）。
 ターゲット一覧は TASKS（または `tasks help`）を参照。
-実処理は各モジュールにあり、ここではサブプロセスとして起動するだけ。
+実処理は各モジュールにあり、ここでは環境変数を CLI 引数へ写して
+サブプロセスとして起動するだけ（判定・アーカイブ等のロジックは持たない）。
 """
 from __future__ import annotations
 
@@ -12,7 +13,6 @@ import json
 import os
 import subprocess
 import sys
-import tarfile
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +23,10 @@ from ms_data.core.env import env_float as _env_float
 from ms_data.core.env import env_int as _env_int
 from ms_data.core.env import env_str as _env_str
 from ms_data.core.json_io import load_json as _load_json_file
+from ms_data.pipeline.restore_snapshot import create_snapshot
+from ms_data.scraping.change_detection import (
+    can_use_changed_only as _can_use_changed_only,
+)
 from ms_data.scraping.defaults import DEFAULT_RATE, DEFAULT_TTL, INDEX_URL
 
 # 既定パス・既定値（対応する環境変数で上書き可能）
@@ -78,14 +82,20 @@ def _require_env(name: str) -> str:
     return value
 
 
+def _optional_arg(flag: str, env_name: str) -> list[str]:
+    """環境変数が設定されていれば `[flag, 値]`、未設定・空なら空リスト。"""
+    value = _env_str(env_name)
+    return [flag, value] if value else []
+
+
+def _switch(flag: str, env_name: str) -> list[str]:
+    """真偽の環境変数が立っていれば `[flag]`、そうでなければ空リスト。"""
+    return [flag] if _env_flag(env_name) else []
+
+
 def _network_flags() -> list[str]:
     """NO_NET / FORCE 環境変数をスクレイパー共通の CLI フラグに変換する。"""
-    flags: list[str] = []
-    if _env_flag("NO_NET"):
-        flags.append("--no-network")
-    if _env_flag("FORCE"):
-        flags.append("--force")
-    return flags
+    return [*_switch("--no-network", "NO_NET"), *_switch("--force", "FORCE")]
 
 
 def _report_date() -> str:
@@ -103,6 +113,14 @@ def _report_out(env_name: str, prefix: str, ext: str) -> str:
 
 def _provenance_out() -> str:
     return _report_out("PROVENANCE_OUT", "provenance", "json")
+
+
+def _diff_out() -> str:
+    return _report_out("DIFF_OUT", "diff_msdata", "md")
+
+
+def _overrides_audit_out() -> str:
+    return _report_out("OFFICIAL_OVERRIDES_AUDIT_OUT", "official_overrides_audit", "md")
 
 
 def _raw_snapshot_file() -> str:
@@ -123,26 +141,6 @@ def _detail_fetch_state() -> str:
 
 def _fast_ttl() -> str:
     return _env("FAST_TTL", _env("TTL", "1h"))
-
-
-def _can_use_changed_only(changed_index: list[dict], meta: dict) -> bool:
-    """detect-changed の結果が --changed-only での詳細取得に安全かを判定する。
-
-    fast_path でない、または「更新があった」以外の理由（新規・コスト変更等）が
-    混ざっている場合は、セマンティック変化なしでもレコード再生成が必要なため
-    changed-only は使えない。
-    """
-    if not bool(meta.get("fast_path", False)):
-        return False
-    # 期限確認ページは details 内で強制取得・解析するため、他の候補の最適化を妨げない。
-    changed_only_safe_reasons = {"recent_update", "official_override_due"}
-    for item in changed_index:
-        reasons = item.get("change_reasons")
-        if not isinstance(reasons, list):
-            return False
-        if set(reasons) - changed_only_safe_reasons:
-            return False
-    return True
 
 
 # ---------------------------------------------------------------------------
@@ -422,17 +420,11 @@ def task_detect_changed() -> int:
         _env("STALE_DETAIL_DAYS", "14"),
         "--min-age-coverage",
         str(_env_float("MIN_AGE_COVERAGE", 0.95)),
+        *_optional_arg("--previous-provenance", "PREVIOUS_PROVENANCE"),
+        *_optional_arg("--now", "NOW"),
+        *_switch("--force-full", "FORCE_FULL"),
+        *_switch("--revalidate", "REVALIDATE"),
     ]
-    previous_provenance = _env_str("PREVIOUS_PROVENANCE")
-    if previous_provenance:
-        args.extend(["--previous-provenance", previous_provenance])
-    now_value = _env_str("NOW")
-    if now_value:
-        args.extend(["--now", now_value])
-    if _env_flag("FORCE_FULL"):
-        args.append("--force-full")
-    if _env_flag("REVALIDATE"):
-        args.append("--revalidate")
     return _scrape(*args)
 
 
@@ -558,11 +550,10 @@ def task_labels() -> int:
 
 
 def task_update() -> int:
-    args = ["-i"]
     input_path = _env_str("INPUT")
-    if input_path:
-        args.append(input_path)
-    return _run_python_module("ms_data.pipeline.update_msdata", *args)
+    return _run_python_module(
+        "ms_data.pipeline.update_msdata", "-i", *([input_path] if input_path else [])
+    )
 
 
 def task_normalize() -> int:
@@ -612,7 +603,7 @@ def task_provenance() -> int:
         "--msdata",
         _env("MSDATA", DEFAULT_MSDATA),
         "--diff",
-        _report_out("DIFF_OUT", "diff_msdata", "md"),
+        _diff_out(),
         "--html-dir",
         _env("HTML_DIR", DEFAULT_HTML_DIR),
         "--out",
@@ -638,33 +629,26 @@ def task_snapshot() -> int:
         return rc
 
     snapshot_path = Path(_raw_snapshot_file())
-    files = [
-        Path(_env("HTML_DIR", DEFAULT_HTML_DIR)),
-        Path(_env("INDEX_OUT", DEFAULT_INDEX_OUT)),
-        Path(_env("DETAILS_OUT", DEFAULT_DETAILS_OUT)),
-        Path(_env("DETAILS_JSON", DEFAULT_DETAILS_JSON)),
-        Path(_detail_fetch_state()),
-        Path(_changed_meta_out()),
-        Path(_changed_index_out()),
-        Path(_provenance_out()),
-    ]
-    diff_path = Path(_report_out("DIFF_OUT", "diff_msdata", "md"))
-    if diff_path.exists():
-        files.append(diff_path)
-    for source_path in (
+    # 生成されなかったファイル（差分なしの diff・未指定の証跡）は create_snapshot が除外する。
+    optional_evidence = (
         _env_str("SOURCE_SLOT_AUDIT_OUT"),
         _env_str("SOURCE_SLOT_REPORT_OUT"),
         _env_str("SOURCE_EXCERPT_FILE"),
         _env_str("OFFICIAL_OVERRIDE_RAW_OUT"),
-    ):
-        if source_path:
-            files.append(Path(source_path))
-
-    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(snapshot_path, "w:xz") as archive:
-        for path in files:
-            if path.exists():
-                archive.add(path, arcname=path.as_posix())
+    )
+    files = [
+        _env("HTML_DIR", DEFAULT_HTML_DIR),
+        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("DETAILS_OUT", DEFAULT_DETAILS_OUT),
+        _env("DETAILS_JSON", DEFAULT_DETAILS_JSON),
+        _detail_fetch_state(),
+        _changed_meta_out(),
+        _changed_index_out(),
+        _provenance_out(),
+        _diff_out(),
+        *(path for path in optional_evidence if path),
+    ]
+    create_snapshot(snapshot_path, [Path(path) for path in files])
     print(f"snapshot created: {snapshot_path}")
     return 0
 
@@ -755,9 +739,8 @@ def task_rollback_guard() -> int:
         _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
         "--out",
         _report_out("ROLLBACK_GUARD_OUT", "rollback_guard", "md"),
+        *_switch("--fail-on-protected-rollback", "FAIL_ON_PROTECTED_ROLLBACK"),
     ]
-    if _env_flag("FAIL_ON_PROTECTED_ROLLBACK"):
-        args.append("--fail-on-protected-rollback")
     return _run_python_module("ms_data.audit.detect_msdata_rollbacks", *args)
 
 
@@ -774,24 +757,14 @@ def task_audit_official_overrides() -> int:
         "--changed-meta",
         _changed_meta_out(),
         "--out",
-        _report_out("OFFICIAL_OVERRIDES_AUDIT_OUT", "official_overrides_audit", "md"),
+        _overrides_audit_out(),
+        *_optional_arg("--raw", "RAW"),
+        *_optional_arg("--before", "BEFORE"),
+        *_optional_arg("--today", "TODAY"),
+        *_switch("--fail-on-protected-rollback", "FAIL_ON_PROTECTED_ROLLBACK"),
+        *_switch("--fail-on-remove-due", "FAIL_ON_REMOVE_DUE"),
+        *_optional_arg("--source-slot-audit", "SOURCE_SLOT_AUDIT_OUT"),
     ]
-    raw = _env_str("RAW")
-    before = _env_str("BEFORE")
-    if raw:
-        args.extend(["--raw", raw])
-    if before:
-        args.extend(["--before", before])
-    today = _env_str("TODAY")
-    if today:
-        args.extend(["--today", today])
-    if _env_flag("FAIL_ON_PROTECTED_ROLLBACK"):
-        args.append("--fail-on-protected-rollback")
-    if _env_flag("FAIL_ON_REMOVE_DUE"):
-        args.append("--fail-on-remove-due")
-    source_audit = _env_str("SOURCE_SLOT_AUDIT_OUT")
-    if source_audit:
-        args.extend(["--source-slot-audit", source_audit])
     return _run_python_module("ms_data.audit.audit_official_overrides", *args)
 
 
@@ -811,16 +784,12 @@ def task_notify_override_due() -> int:
         "--remove-due",
         _env("REMOVE_DUE", "0"),
         "--audit-report",
-        _report_out("OFFICIAL_OVERRIDES_AUDIT_OUT", "official_overrides_audit", "md"),
+        _overrides_audit_out(),
         "--run-url",
         _require_env("RUN_URL"),
+        *_optional_arg("--due-fingerprint", "DUE_FINGERPRINT"),
+        *_optional_arg("--step-summary", "GITHUB_STEP_SUMMARY"),
     ]
-    fingerprint = _env_str("DUE_FINGERPRINT")
-    if fingerprint:
-        args.extend(["--due-fingerprint", fingerprint])
-    step_summary = _env_str("GITHUB_STEP_SUMMARY")
-    if step_summary:
-        args.extend(["--step-summary", step_summary])
     return _run_python_module("ms_data.gh.notify_override_due", *args)
 
 
@@ -835,12 +804,9 @@ def task_audit_field_completeness() -> int:
         ),
         "--out",
         _report_out("FIELD_COMPLETENESS_OUT", "field_completeness", "md"),
+        *_optional_arg("--today", "TODAY"),
+        *_switch("--fail-on-findings", "FAIL_ON_FINDINGS"),
     ]
-    today = _env_str("TODAY")
-    if today:
-        args.extend(["--today", today])
-    if _env_flag("FAIL_ON_FINDINGS"):
-        args.append("--fail-on-findings")
     return _run_python_module("ms_data.audit.audit_field_completeness", *args)
 
 
