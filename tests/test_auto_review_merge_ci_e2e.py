@@ -26,9 +26,9 @@ def _run(tmp_path, *, payload=None, api_error=False, head_race=False):
         """import json, os, sys
 from pathlib import Path
 root = Path(os.environ["GH_STUB_ROOT"])
-scenario = json.loads((root / "scenario.json").read_text())
+scenario = json.loads((root / "scenario.json").read_text(encoding="utf-8"))
 args = sys.argv[1:]
-with (root / "calls.jsonl").open("a") as file:
+with (root / "calls.jsonl").open("a", encoding="utf-8") as file:
     file.write(json.dumps(args) + "\\n")
 if args[:2] == ["pr", "view"]:
     merged = (root / "merged").exists()
@@ -85,10 +85,12 @@ elif args[:2] != ["workflow", "run"]:
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=20,
     )
     calls = [
-        json.loads(line) for line in (tmp_path / "calls.jsonl").read_text().splitlines()
+        json.loads(line)
+        for line in (tmp_path / "calls.jsonl").read_text(encoding="utf-8").splitlines()
     ]
     return result, calls
 
@@ -103,8 +105,8 @@ def _assert_stopped(tmp_path, result, calls, reason):
     assert result.returncode == 1, result.stderr
     assert not any(call[:2] in (["pr", "merge"], ["workflow", "run"]) for call in calls)
     assert not (tmp_path / "merged").exists()
-    assert f"skip_reason={reason}" in (tmp_path / "output").read_text()
-    assert f"- reason: {reason}" in (tmp_path / "summary").read_text()
+    assert f"skip_reason={reason}" in (tmp_path / "output").read_text(encoding="utf-8")
+    assert f"- reason: {reason}" in (tmp_path / "summary").read_text(encoding="utf-8")
     assert f"Merge stopped: reason={reason} pr_state=OPEN" in result.stdout
 
 
@@ -217,7 +219,7 @@ def test_successful_latest_ci_merges_with_head_match_and_notifies(
     merge = calls[2]
     assert merge[-2:] == ["--match-head-commit", HEAD]
     assert "--admin" not in merge
-    assert "merged=true" in (tmp_path / "output").read_text()
+    assert "merged=true" in (tmp_path / "output").read_text(encoding="utf-8")
 
 
 def test_head_change_after_ci_check_never_notifies(tmp_path):
