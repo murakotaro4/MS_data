@@ -1,11 +1,28 @@
-"""raw snapshot artifact から cache/reports を復元する。"""
+"""raw snapshot artifact の作成と、そこからの cache/reports の復元。"""
 
 from __future__ import annotations
 
 import argparse
 import shutil
 import tarfile
+from collections.abc import Iterable
 from pathlib import Path
+
+
+def create_snapshot(snapshot_path: Path, sources: Iterable[Path]) -> list[str]:
+    """存在する sources を tar.xz にまとめ、格納したパス（arcname）を返す。
+
+    arcname は渡されたパスの POSIX 表記そのまま（restore_snapshot が同じ相対位置へ
+    戻す）。存在しないパスは黙って除外する（差分なしの diff・未生成の証跡など）。
+    """
+    archived: list[str] = []
+    snapshot_path.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(snapshot_path, "w:xz") as archive:
+        for source in sources:
+            if source.exists():
+                archive.add(source, arcname=source.as_posix())
+                archived.append(source.as_posix())
+    return archived
 
 
 def _safe_member_path(output_dir: Path, member_name: str) -> Path:
