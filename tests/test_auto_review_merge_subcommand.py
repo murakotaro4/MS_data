@@ -81,7 +81,9 @@ def test_merge_not_open_contract(
     }
     assert len(calls) == 1
     if expected_rc:
-        assert "- reason: not_open" in (tmp_path / "summary.md").read_text()
+        assert "- reason: not_open" in (tmp_path / "summary.md").read_text(
+            encoding="utf-8"
+        )
     else:
         assert not (tmp_path / "summary.md").exists()
 
@@ -127,7 +129,9 @@ def test_merge_validation_failures(
     get_calls = [call for call in calls if call[1:3] == ["pr", "view"]]
     assert len(get_calls) == expected_gets
     assert all(call[-1] == "state,headRefOid,mergeCommit" for call in get_calls)
-    assert f"- reason: {reason}" in (tmp_path / "summary.md").read_text()
+    assert f"- reason: {reason}" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_merge_success_writes_outputs_then_dispatches(
@@ -281,7 +285,9 @@ def test_merge_already_merged_without_commit_is_explicit_failure(
         "pr_state": "MERGED",
     }
     assert len(calls) == 1
-    assert "- reason: empty_merge_commit" in (tmp_path / "summary.md").read_text()
+    assert "- reason: empty_merge_commit" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_merge_already_merged_with_different_head_fails_without_notifications(
@@ -310,7 +316,9 @@ def test_merge_already_merged_with_different_head_fails_without_notifications(
     assert [call[1:3] for call in calls] == [["pr", "view"]]
     assert not any(call[1:3] == ["workflow", "run"] for call in calls)
     assert not any(call[1:2] == ["api"] for call in calls)
-    assert "- reason: head_sha_mismatch" in (tmp_path / "summary.md").read_text()
+    assert "- reason: head_sha_mismatch" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
+    )
 
 
 def test_dispatch_failure_preserves_merged_outputs_and_skips_comment(
@@ -334,9 +342,9 @@ def test_dispatch_failure_preserves_merged_outputs_and_skips_comment(
 
     assert read_github_output(tmp_path / "output.txt")["merged"] == "true"
     assert not any(call[1:2] == ["api"] and "/comments" in call[2] for call in calls)
-    assert (
-        "Merge succeeded, notification failed" in (tmp_path / "summary.md").read_text()
-    )
+    assert "Merge succeeded, notification failed" in (
+        tmp_path / "summary.md"
+    ).read_text(encoding="utf-8")
 
 
 def test_comment_failure_occurs_after_dispatch_and_preserves_outputs(
