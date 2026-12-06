@@ -135,12 +135,11 @@ def load_source_page(url: str, html_dir: Path) -> SourcePage:
     page = SourcePage(url=url)
     slug = url_to_slug(url)
     html_path = html_dir / f"{slug}.html"
-    meta = json_io.load_json_or_default(html_dir / f"{slug}.meta.json", {})
-    if isinstance(meta, dict):
-        page.fetched_at = str(meta.get("fetched_at") or "")
-        status = meta.get("http_status")
-        page.http_status = "" if status is None else str(status)
-        page.content_sha256 = str(meta.get("content_sha256") or "")[:12]
+    meta = json_io.load_json_dict_or_default(html_dir / f"{slug}.meta.json")
+    page.fetched_at = str(meta.get("fetched_at") or "")
+    status = meta.get("http_status")
+    page.http_status = "" if status is None else str(status)
+    page.content_sha256 = str(meta.get("content_sha256") or "")[:12]
     if not html_path.is_file():
         return page
     page.html_found = True

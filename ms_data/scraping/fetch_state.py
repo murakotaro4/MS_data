@@ -12,7 +12,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from ms_data.core.json_io import load_json_or_default
+from ms_data.core.json_io import load_json_dict_or_default
 from ms_data.scraping.text_values import extract_page_id
 
 
@@ -130,8 +130,8 @@ def write_fetch_stats(
     """
     payload: dict[str, Any] = {"phases": {}}
     if not reset and path.exists():
-        existing = load_json_or_default(path, {})
-        if isinstance(existing, dict) and isinstance(existing.get("phases"), dict):
+        existing = load_json_dict_or_default(path)
+        if isinstance(existing.get("phases"), dict):
             # 壊れたファイルの非 dict フェーズは捨てる（totals 集計で落ちるため）。
             payload["phases"] = {
                 name: entry
