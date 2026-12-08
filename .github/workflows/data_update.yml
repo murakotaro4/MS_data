@@ -492,6 +492,7 @@ jobs:
             --run-id "${GITHUB_RUN_ID}" \
             --rollback-guard-path "${ROLLBACK_FILE}" \
             --official-overrides-audit-path "${OVERRIDES_AUDIT_FILE}" \
+            --atwiki-quality-path "${QUALITY_FILE}" \
             --out "$body_path" \
             --html-out "$html_path" \
             --subject-out "$subject_path"
@@ -583,6 +584,7 @@ jobs:
             --run-id "${GITHUB_RUN_ID}" \
             --diff-path "${DIFF_FILE}" \
             --source-slot-audit-path "${SOURCE_SLOT_REPORT_OUT}" \
+            --atwiki-quality-path "${QUALITY_FILE}" \
             --out "$RUNNER_TEMP/msdata_partial_hold.txt" \
             --html-out "$RUNNER_TEMP/msdata_partial_hold.html" \
             --subject-out "$RUNNER_TEMP/msdata_partial_hold_subject.txt"

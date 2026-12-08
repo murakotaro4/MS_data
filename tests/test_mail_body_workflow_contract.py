@@ -54,6 +54,8 @@ def test_data_update_no_change_mail_keeps_detection_and_guard_context_only():
     assert "--run-id" in block
     assert "--rollback-guard-path" in block
     assert "--official-overrides-audit-path" in block
+    # 取得失敗が多い日に「要確認なし」と読まれないよう、品質レポートを渡す。
+    assert '--atwiki-quality-path "${QUALITY_FILE}"' in block
     assert "--diff-path" not in block
     assert '--html-out "$html_path"' in block
     send = step_block(

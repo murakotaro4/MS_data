@@ -273,6 +273,67 @@ def test_merged_mail_reads_detection_context_from_quality_report(
         assert subject.read_text(encoding="utf-8").startswith("【要対応】")
 
 
+def _no_change_mail(tmp_path, quality: dict) -> tuple[str, str]:
+    quality_path = tmp_path / "atwiki_quality.json"
+    quality_path.write_text(json.dumps(quality), encoding="utf-8")
+    out, subject = tmp_path / "mail.txt", tmp_path / "subject.txt"
+    build_update_mail_body.main(
+        [
+            "--report-date",
+            "20261208",
+            "--result",
+            "成功（差分なし）",
+            "--changed",
+            "false",
+            "--atwiki-quality-path",
+            str(quality_path),
+            "--out",
+            str(out),
+            "--subject-out",
+            str(subject),
+        ]
+    )
+    return out.read_text(encoding="utf-8"), subject.read_text(encoding="utf-8")
+
+
+def test_no_change_mail_flags_detail_fetch_failures_from_quality_report(tmp_path):
+    # 2026-12-08 の実行: 567 ページ中 527 ページを代替取得の上限で取れなかった
+    text, subject = _no_change_mail(
+        tmp_path,
+        {
+            "index": {"candidate_count": 567},
+            "fetch": {
+                "totals": {
+                    "browser_rendering_pages": 40,
+                    "browser_rendering_ms": 123456,
+                    "browser_rendering_budget_skips": 527,
+                }
+            },
+            "detail_fetch": {"attempted_url_count": 567, "failed_url_count": 527},
+            "warnings": [
+                {"id": "high_failure_rate"},
+                {"id": "low_detail_record_ratio"},
+            ],
+        },
+    )
+    assert subject.startswith("【要対応】")
+    assert "詳細ページの取得失敗 527/567ページ" in subject
+    assert "### 詳細ページの取得失敗: 527/567ページ" in text
+    assert "うち527ページは、代替取得" in text
+    assert "要確認の項目なし" not in text
+    assert "代替取得のブラウザ時間（browser_rendering_seconds）: 123.456秒" in text
+
+
+def test_no_change_mail_lists_failures_below_threshold_without_attention(tmp_path):
+    text, subject = _no_change_mail(
+        tmp_path,
+        {"detail_fetch": {"attempted_url_count": 100, "failed_url_count": 3}},
+    )
+    assert not subject.startswith("【要対応】") or "監査情報の添付なし" in subject
+    assert "詳細ページの取得失敗（detail_fetch_failed）: 3/100ページ" in text
+    assert "### 詳細ページの取得失敗" not in text
+
+
 def test_explicit_detection_args_take_precedence_over_quality_report(tmp_path):
     quality_path = tmp_path / "atwiki_quality.json"
     quality_path.write_text(

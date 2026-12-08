@@ -161,18 +161,23 @@ QUALITY_INDEX_ARGS = (
 )
 
 
-def _fill_detection_from_quality(args: argparse.Namespace) -> None:
+def _load_quality(path: Path | None) -> dict:
+    """atwiki品質レポートを読む。未指定・読めない・形が違う場合は空 dict。"""
+    try:
+        data = json.loads(_read(path) or "{}")
+    except (OSError, UnicodeError, json.JSONDecodeError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _fill_detection_from_quality(args: argparse.Namespace, quality: dict) -> None:
     """検出結果の引数が空なら、atwiki品質レポートの index から補う。
 
     マージ後の通知は検出したジョブと別の実行のため、データ更新時に保存した
     品質レポートから読み取り率としきい値を引き継ぐ。読めなければ何もしない。
     """
 
-    try:
-        data = json.loads(_read(args.atwiki_quality_path) or "{}")
-    except json.JSONDecodeError:
-        return
-    index = data.get("index") if isinstance(data, dict) else None
+    index = quality.get("index")
     if not isinstance(index, dict):
         return
     for key, attr in QUALITY_INDEX_ARGS:
@@ -182,6 +187,45 @@ def _fill_detection_from_quality(args: argparse.Namespace) -> None:
         setattr(
             args, attr, str(value).lower() if isinstance(value, bool) else str(value)
         )
+
+
+def _int(value: object) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def _quality_bullets(quality: dict) -> list[str]:
+    """詳細取得の失敗数・代替取得の使用量・品質警告を事実の行にする。"""
+    lines: list[str] = []
+    detail = quality.get("detail_fetch")
+    if isinstance(detail, dict):
+        failed = _int(detail.get("failed_url_count"))
+        attempted = _int(detail.get("attempted_url_count"))
+        if failed:
+            lines.append(f"- detail_fetch_failed: {failed}/{attempted}")
+    fetch = quality.get("fetch")
+    totals = fetch.get("totals") if isinstance(fetch, dict) else None
+    if isinstance(totals, dict):
+        pages = _int(totals.get("browser_rendering_pages"))
+        skips = _int(totals.get("browser_rendering_budget_skips"))
+        browser_ms = _int(totals.get("browser_rendering_ms"))
+        if pages or skips:
+            lines.append(f"- browser_rendering_pages: {pages}")
+            lines.append(f"- browser_rendering_seconds: {browser_ms / 1000:g}")
+        if skips:
+            lines.append(f"- browser_rendering_budget_skips: {skips}")
+    warnings = quality.get("warnings")
+    ids = (
+        [
+            str(item["id"])
+            for item in warnings
+            if isinstance(item, dict) and item.get("id")
+        ]
+        if isinstance(warnings, list)
+        else []
+    )
+    if ids:
+        lines.append(f"- atwiki_quality_warnings: {', '.join(ids)}")
+    return lines
 
 
 def _optional_bullets(args: argparse.Namespace) -> list[str]:
@@ -207,7 +251,7 @@ def _optional_bullets(args: argparse.Namespace) -> list[str]:
     return lines
 
 
-def build_body(args: argparse.Namespace) -> str:
+def build_body(args: argparse.Namespace, quality: dict | None = None) -> str:
     changed = _bool_text(args.changed)
     lines = [
         "msData 定期更新を実行しました。",
@@ -217,6 +261,7 @@ def build_body(args: argparse.Namespace) -> str:
         f"- msData.json変更: {changed}",
     ]
     lines.extend(_optional_bullets(args))
+    lines.extend(_quality_bullets(quality or {}))
 
     diff_lines = _extract_summary_lines(args.diff_path)
     if diff_lines:
@@ -313,7 +358,10 @@ def main(argv: list[str] | None = None) -> int:
         "--atwiki-quality-path",
         type=_path_arg,
         default=None,
-        help="検出結果の引数が空のときに読み取り率などを補う品質レポート（任意）",
+        help=(
+            "取得失敗数・品質警告を載せ、検出結果の引数が空のときは"
+            "読み取り率なども補う品質レポート（任意）"
+        ),
     )
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--html-out", type=Path, help="HTML 版の出力先（任意）")
@@ -338,9 +386,10 @@ def main(argv: list[str] | None = None) -> int:
                     f"{option} と {other_option} には異なるパスを指定してください。"
                 )
 
-    _fill_detection_from_quality(args)
+    quality = _load_quality(args.atwiki_quality_path)
+    _fill_detection_from_quality(args, quality)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    body = build_body(args)
+    body = build_body(args, quality)
     view, html = prepare_update_mail(body)
     args.out.write_text(localize_mail_body(body, view=view), encoding="utf-8")
     if args.html_out is not None:
