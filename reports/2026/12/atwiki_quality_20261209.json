@@ -1,0 +1,87 @@
+{
+  "schema_version": "1",
+  "report_date": "20261209",
+  "source_run_id": "48161426250",
+  "index": {
+    "total_count": 606,
+    "candidate_count": 527,
+    "full_update": false,
+    "mode": "fast",
+    "fast_path": true,
+    "fallback_reason": "none",
+    "age_coverage": 1.0,
+    "reason_counts": {
+      "stale_detail_cache": 527,
+      "recent_update": 5,
+      "new_name": 1
+    },
+    "min_age_coverage": 0.95
+  },
+  "fetch": {
+    "totals": {
+      "network_requests": 530,
+      "status_200": 528,
+      "status_304": 0,
+      "failures": 3,
+      "body_bytes": 164197798,
+      "cache_hits": 0,
+      "browser_rendering_pages": 1,
+      "browser_rendering_ms": 0,
+      "browser_rendering_budget_skips": 0,
+      "duration_seconds": 715.93
+    },
+    "phases": {
+      "index": {
+        "network_requests": 3,
+        "status_200": 1,
+        "status_304": 0,
+        "failures": 3,
+        "body_bytes": 932042,
+        "cache_hits": 0,
+        "browser_rendering_pages": 1,
+        "browser_rendering_ms": 0,
+        "browser_rendering_budget_skips": 0,
+        "started_at": "2026-12-08T21:06:50.254285Z",
+        "duration_seconds": 35.998
+      },
+      "details": {
+        "network_requests": 527,
+        "status_200": 527,
+        "status_304": 0,
+        "failures": 0,
+        "body_bytes": 163265756,
+        "cache_hits": 0,
+        "started_at": "2026-12-08T21:07:26.909661Z",
+        "duration_seconds": 679.932
+      }
+    }
+  },
+  "detail_fetch": {
+    "attempted_url_count": 527,
+    "successful_url_count": 527,
+    "failed_url_count": 0,
+    "http_status_counts": {
+      "200": 527
+    },
+    "conditional_cache_hit_count": 0,
+    "cache_utilization": 0.0,
+    "state_entry_count": 606
+  },
+  "details": {
+    "json_records": 1451,
+    "jsonl_records": 1451
+  },
+  "msdata_diff": {
+    "old_count": 1740,
+    "new_count": 1740,
+    "added": 0,
+    "removed": 0,
+    "changed": 24
+  },
+  "official_overrides": {
+    "remove_due_count": 0,
+    "evidence_counts": {},
+    "missing_evidence_count": 0
+  },
+  "warnings": []
+}
