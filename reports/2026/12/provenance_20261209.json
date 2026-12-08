@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-08T21:20:01Z",
+  "report_date": "20261209",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "4a1e9365a4afa934fd7ffb4bc2bae9137e2b8e7e"
+  },
+  "github": {
+    "run_id": "48161426250",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "9293ae8adda3d6e7ede9ab97aa09ed8290b9781efe80bd5b481c176368008121",
+      "size_bytes": 149189,
+      "record_count": 606
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "eaa27f36af3f02f7831e96f4dc6d1352595e9e82d8af613e9a825cdeb59d1293",
+      "size_bytes": 1723231,
+      "record_count": 1451
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "f31242de2b9c8a30822b91e4a22a21591f5e9170d6a732e3354b26d578731f04",
+      "size_bytes": 2250834,
+      "record_count": 1451
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "434036784de94b18cf634c61e15f7a293761ab18f410cadb772f48790d2714b1",
+      "file_count": 1058,
+      "size_bytes": 164786778
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "a2de503d4c38b06613af17b63e8c5dc843a16523094549f40855643fd2b5b3a9",
+      "size_bytes": 2691059,
+      "record_count": 1740
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261209.md",
+      "sha256": "9e96b40dc69e5561f3a08a90e186b577176f69db8aee5cd0d2126c5183b3f59b",
+      "size_bytes": 4744
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261209-run-48161426250",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261209-run-48161426250",
+    "asset_name": "raw_snapshot_20261209_run48161426250.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261209-run-48161426250"
+  }
+}
