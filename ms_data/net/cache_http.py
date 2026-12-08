@@ -51,7 +51,12 @@ FALLBACK_STATUS = frozenset({403})
 
 
 class HtmlFallback(Protocol):
-    """直接取得が拒否された URL の HTML を別経路で取得する（失敗時は例外）。"""
+    """直接取得が拒否された URL の HTML を別経路で取得する（失敗時は例外）。
+
+    stats は取得統計に写す累計値（成功ページ数・使用時間・上限による見送り数など）。
+    """
+
+    stats: dict[str, int]
 
     def fetch(self, url: str) -> str: ...
 
@@ -433,7 +438,10 @@ class CacheHTTP:
             f"retrying via browser rendering: {url}",
             file=sys.stderr,
         )
-        text = self.fallback.fetch(url)
+        try:
+            text = self.fallback.fetch(url)
+        finally:
+            self.stats.update(self.fallback.stats)
         self.stats["body_bytes"] += len(text.encode("utf-8"))
         return self._store_text(
             url,
