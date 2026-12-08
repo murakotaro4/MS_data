@@ -31,6 +31,31 @@ MAIL_FIELDS = {
         "",
         "取得・更新を行ったGitHub Actions実行を識別します。",
     ),
+    "detail_fetch_failed": (
+        "詳細ページの取得失敗",
+        "ページ",
+        "取得できなかったページ数/再取得候補数。前回の値を維持します。",
+    ),
+    "browser_rendering_pages": (
+        "代替取得のページ数",
+        "",
+        "直接取得が拒否され、Cloudflare Browser Rendering で取り直したページ数です。",
+    ),
+    "browser_rendering_seconds": (
+        "代替取得のブラウザ時間",
+        "秒",
+        "無料枠は1日10分です。",
+    ),
+    "browser_rendering_budget_skips": (
+        "代替取得の上限による見送り",
+        "ページ",
+        "1回の実行あたりの上限に達して取得しなかったページ数です。",
+    ),
+    "atwiki_quality_warnings": (
+        "atwiki取得品質の警告",
+        "",
+        "atwiki品質レポートが出した警告のIDです。",
+    ),
     "レコード数": (
         "レコード数",
         "",
@@ -186,6 +211,31 @@ def build_mail_view(body: str) -> MailView:
                     "一覧ページの形式変更などで更新を見落としている可能性があります。",
                     "次の対応: 詳細レポートで一覧の取得結果と選定方式を確認してください。",
                 ],
+            )
+        )
+    warning_ids = facts.get("atwiki_quality_warnings", "").split(", ")
+    if "high_failure_rate" in warning_ids:
+        failed = facts.get("detail_fetch_failed", "")
+        skips = facts.get("browser_rendering_budget_skips", "")
+        lines = [
+            "取得できなかったページは前回の値を維持し、次回以降の実行で取り直します。"
+        ]
+        if skips:
+            lines.insert(
+                0,
+                f"うち{skips}ページは、代替取得（Cloudflare Browser Rendering）の"
+                "1回の実行あたりの上限で見送りました。",
+            )
+        lines.append(
+            "次の対応: 数日続く場合は、詳細レポートで失敗理由と代替取得の使用量を"
+            "確認してください。"
+        )
+        attention.append(
+            MailCard(
+                f"詳細ページの取得失敗: {failed}ページ"
+                if failed
+                else "詳細ページの取得失敗率が高い",
+                lines,
             )
         )
     # optional監査の未指定は失敗扱いにしない。安心文には監査の添付範囲を明示する。

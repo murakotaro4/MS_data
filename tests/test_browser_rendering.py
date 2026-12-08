@@ -105,10 +105,21 @@ def test_fetch_retries_once_after_rate_limit():
     assert fetcher.used_pages == 1
 
 
-def test_fetch_gives_up_after_second_rate_limit():
-    fetcher = _fetcher(lambda _req: httpx.Response(429, headers={"Retry-After": "x"}))
+def test_fetch_gives_up_after_second_rate_limit_and_skips_the_rest():
+    calls = {"n": 0}
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(429, headers={"Retry-After": "x"})
+
+    fetcher = _fetcher(handler)
     with pytest.raises(BrowserRenderingError, match="HTTP 429"):
         fetcher.fetch(URL)
+    # 待機後も 429 なら日次の枠切れとみなし、以降はページごとに待たず見送る
+    with pytest.raises(BrowserRenderingError, match="budget exhausted"):
+        fetcher.fetch(URL)
+    assert calls["n"] == 2
+    assert fetcher.stats["browser_rendering_budget_skips"] == 1
 
 
 @pytest.mark.parametrize("retry_after", ["inf", "-inf", "nan", "1e999"])
@@ -134,10 +145,47 @@ def test_fetch_stops_at_page_budget():
     fetcher = _fetcher(handler, max_pages=2)
     fetcher.fetch(URL)
     fetcher.fetch(URL)
-    assert fetcher.remaining == 0
     with pytest.raises(BrowserRenderingError, match="budget exhausted"):
         fetcher.fetch(URL)
     assert calls["n"] == 2
+    assert fetcher.stats["browser_rendering_pages"] == 2
+    assert fetcher.stats["browser_rendering_budget_skips"] == 1
+
+
+def test_fetch_stops_at_browser_time_budget():
+    calls = {"n": 0}
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        calls["n"] += 1
+        return httpx.Response(
+            200,
+            json={"success": True, "result": PAGE},
+            headers={"X-Browser-Ms-Used": "3000"},
+        )
+
+    fetcher = _fetcher(handler, max_browser_seconds=5.0)
+    fetcher.fetch(URL)
+    fetcher.fetch(URL)
+    # 2 ページで 6 秒使い、5 秒の上限を超えたので 3 ページ目は取らない
+    with pytest.raises(BrowserRenderingError, match="budget exhausted"):
+        fetcher.fetch(URL)
+    assert calls["n"] == 2
+    assert fetcher.stats == {
+        "browser_rendering_pages": 2,
+        "browser_rendering_ms": 6000,
+        "browser_rendering_budget_skips": 1,
+    }
+
+
+def test_fetch_ignores_unreadable_browser_time_header():
+    response = httpx.Response(
+        200,
+        json={"success": True, "result": PAGE},
+        headers={"X-Browser-Ms-Used": "n/a"},
+    )
+    fetcher = _fetcher(lambda _req: response)
+    assert fetcher.fetch(URL) == PAGE
+    assert fetcher.stats["browser_rendering_ms"] == 0
 
 
 def test_fetch_waits_min_interval_between_requests(monkeypatch: pytest.MonkeyPatch):
@@ -166,10 +214,12 @@ def test_from_env_reads_limits(monkeypatch: pytest.MonkeyPatch, capsys):
     monkeypatch.setenv("CLOUDFLARE_ACCOUNT_ID", ACCOUNT)
     monkeypatch.setenv("CLOUDFLARE_API_TOKEN", TOKEN)
     monkeypatch.setenv("MSDATA_BROWSER_RENDERING_MAX_PAGES", "5")
+    monkeypatch.setenv("MSDATA_BROWSER_RENDERING_MAX_SECONDS", "90")
     monkeypatch.setenv("MSDATA_BROWSER_RENDERING_MIN_INTERVAL", "oops")
     fetcher = br.from_env()
     assert fetcher is not None
     assert fetcher.max_pages == 5
+    assert fetcher.max_browser_ms == 90_000
     assert fetcher.min_interval_seconds == br.DEFAULT_MIN_INTERVAL_SECONDS
     err = capsys.readouterr().err
     assert "MSDATA_BROWSER_RENDERING_MIN_INTERVAL" in err
@@ -204,11 +254,14 @@ class FakeFallback:
         self.html = html
         self.error = error
         self.urls: list[str] = []
+        self.stats = {"browser_rendering_pages": 0, "browser_rendering_budget_skips": 0}
 
     def fetch(self, url: str) -> str:
         self.urls.append(url)
         if self.error is not None:
+            self.stats["browser_rendering_budget_skips"] += 1
             raise self.error
+        self.stats["browser_rendering_pages"] += 1
         return self.html
 
 
@@ -232,6 +285,7 @@ def test_cache_uses_fallback_only_after_direct_403(tmp_path: Path):
     assert cache.stats["failures"] == 1
     assert cache.stats["status_200"] == 1
     assert cache.stats["body_bytes"] == len(PAGE.encode("utf-8"))
+    assert cache.stats["browser_rendering_pages"] == 1
     # 代替取得の本文も通常どおりキャッシュに残る（weapons 等が読み直す）
     html_path, _ = cache._paths(URL)
     assert html_path.read_text(encoding="utf-8") == PAGE
@@ -268,6 +322,8 @@ def test_cache_propagates_fallback_failure(tmp_path: Path):
     html_path, _ = cache._paths(URL)
     assert not html_path.exists()
     assert cache.stats["status_200"] == 0
+    # 代替取得の失敗も取得統計に残る（通知メールで上限による見送りを数える）
+    assert cache.stats["browser_rendering_budget_skips"] == 1
 
 
 # ---------------------------------------------------------------------------
