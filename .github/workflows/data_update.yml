@@ -119,6 +119,14 @@ jobs:
             cp ".detect_state/detail_fetch_state.json" "cache/detail_fetch_state.json"
           fi
 
+      - name: Log runner egress IP
+        # atwiki（Cloudflare 配下）は直接取得を全件 403 にする日と通す日がある。
+        # 接続元 IP で決まるかを切り分けるため、Cloudflare から見た接続元を実行ごとに残す。
+        continue-on-error: true
+        run: |
+          curl -fsS --max-time 10 https://www.cloudflare.com/cdn-cgi/trace \
+            | grep -E '^(ip|colo)=' | paste -sd' ' - | sed 's/^/runner egress: /'
+
       - name: Fetch and import
         env:
           # 直接取得が 403（Cloudflare チャレンジ）で終わったときだけ Browser Rendering で
