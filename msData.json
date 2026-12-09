@@ -91232,9 +91232,34 @@
     "必要階級": "",
     "fullst": [
       {
-        "name": "強行出撃",
+        "name": "耐ビーム装甲補強",
         "level": 1,
-        "points": null
+        "points": 730
+      },
+      {
+        "name": "耐実弾装甲補強",
+        "level": 1,
+        "points": 1470
+      },
+      {
+        "name": "AD-FCS",
+        "level": 1,
+        "points": 1780
+      },
+      {
+        "name": "複合拡張パーツスロット",
+        "level": 1,
+        "points": 2100
+      },
+      {
+        "name": "耐ビーム装甲補強",
+        "level": 4,
+        "points": 4200
+      },
+      {
+        "name": "AD-FCS",
+        "level": 4,
+        "points": 6300
       }
     ]
   },
