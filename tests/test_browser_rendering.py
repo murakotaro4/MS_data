@@ -160,19 +160,20 @@ def test_fetch_stops_at_browser_time_budget():
         return httpx.Response(
             200,
             json={"success": True, "result": PAGE},
-            headers={"X-Browser-Ms-Used": "3000"},
+            # 2026-12-10 に実 API が返した値。ミリ秒は小数で返ってくる。
+            headers={"X-Browser-Ms-Used": "3820.835693359375"},
         )
 
-    fetcher = _fetcher(handler, max_browser_seconds=5.0)
+    fetcher = _fetcher(handler, max_browser_seconds=7.0)
     fetcher.fetch(URL)
     fetcher.fetch(URL)
-    # 2 ページで 6 秒使い、5 秒の上限を超えたので 3 ページ目は取らない
+    # 2 ページで約 7.6 秒使い、7 秒の上限を超えたので 3 ページ目は取らない
     with pytest.raises(BrowserRenderingError, match="budget exhausted"):
         fetcher.fetch(URL)
     assert calls["n"] == 2
     assert fetcher.stats == {
         "browser_rendering_pages": 2,
-        "browser_rendering_ms": 6000,
+        "browser_rendering_ms": 7642,
         "browser_rendering_budget_skips": 1,
     }
 
