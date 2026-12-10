@@ -112,11 +112,19 @@ class BrowserRenderingFetcher:
             raise BrowserRenderingError(
                 f"browser rendering request failed ({type(exc).__name__}): {url}"
             ) from None
+        # 値は "3820.835693359375" のような小数のミリ秒。上限判定が甘くならないよう切り上げる。
+        raw = r.headers.get("X-Browser-Ms-Used", "0")
         try:
-            used_ms = int(r.headers.get("X-Browser-Ms-Used", "0"))
+            used_ms = float(raw)
         except ValueError:
-            used_ms = 0
-        self.stats["browser_rendering_ms"] += max(used_ms, 0)
+            used_ms = math.nan
+        if math.isfinite(used_ms):
+            self.stats["browser_rendering_ms"] += max(math.ceil(used_ms), 0)
+        else:
+            print(
+                f"warning: unreadable X-Browser-Ms-Used={raw!r}; not counted: {url}",
+                file=sys.stderr,
+            )
         return r
 
     def _retry_after(self, r: httpx.Response) -> float:
