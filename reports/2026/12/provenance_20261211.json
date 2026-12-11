@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-11T02:21:02Z",
+  "report_date": "20261211",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "5370dd59c488728dca66e0b658a72d340c314d22"
+  },
+  "github": {
+    "run_id": "48696944861",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "f7329e02c1f40b05aa5c596c0bfd95d517be5c240dc4d67c5bbeb7c864b1a2dc",
+      "size_bytes": 149445,
+      "record_count": 607
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "52506ac049c54168067d22674b50f2f05c6d50031b134ca9bb62d7844ebba7b5",
+      "size_bytes": 25857,
+      "record_count": 22
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "e59beb7c99ea28bcb579a765e7e237e0b4f5ec398221252ad61c6c243e1d37d5",
+      "size_bytes": 33845,
+      "record_count": 22
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "4021cbf2267097c8c67834a0b8fdcab03fb4560cc5c106c6cca2375ce1c5eebf",
+      "file_count": 24,
+      "size_bytes": 4504090
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "3a4421b48eeaf65d53ccc8b93d3dfd61ed52e02a74eeb9cda348e869da94a750",
+      "size_bytes": 2694547,
+      "record_count": 1742
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261211.md",
+      "sha256": "d53df0b270018dc96854c69880355e8b386cbb273fae1c9e2da720a52c56aff3",
+      "size_bytes": 1500
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261211-run-48696944861",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261211-run-48696944861",
+    "asset_name": "raw_snapshot_20261211_run48696944861.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261211-run-48696944861"
+  }
+}

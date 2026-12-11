@@ -1,0 +1,90 @@
+{
+  "schema_version": "1",
+  "report_date": "20261211",
+  "source_run_id": "48696944861",
+  "index": {
+    "total_count": 607,
+    "candidate_count": 10,
+    "full_update": false,
+    "mode": "fast",
+    "fast_path": true,
+    "fallback_reason": "none",
+    "age_coverage": 1.0,
+    "reason_counts": {
+      "recent_update": 10,
+      "new_name": 2,
+      "stale_detail_cache": 1
+    },
+    "min_age_coverage": 0.95
+  },
+  "fetch": {
+    "totals": {
+      "network_requests": 13,
+      "status_200": 11,
+      "status_304": 0,
+      "failures": 13,
+      "body_bytes": 4153749,
+      "cache_hits": 0,
+      "browser_rendering_pages": 11,
+      "browser_rendering_ms": 27520,
+      "browser_rendering_budget_skips": 0,
+      "duration_seconds": 180.889
+    },
+    "phases": {
+      "index": {
+        "network_requests": 3,
+        "status_200": 1,
+        "status_304": 0,
+        "failures": 3,
+        "body_bytes": 929123,
+        "cache_hits": 0,
+        "browser_rendering_pages": 1,
+        "browser_rendering_ms": 3190,
+        "browser_rendering_budget_skips": 0,
+        "started_at": "2026-12-11T02:17:40.214296Z",
+        "duration_seconds": 36.448
+      },
+      "details": {
+        "network_requests": 10,
+        "status_200": 10,
+        "status_304": 0,
+        "failures": 10,
+        "body_bytes": 3224626,
+        "cache_hits": 0,
+        "browser_rendering_pages": 10,
+        "browser_rendering_ms": 24330,
+        "browser_rendering_budget_skips": 0,
+        "started_at": "2026-12-11T02:18:17.307121Z",
+        "duration_seconds": 144.441
+      }
+    }
+  },
+  "detail_fetch": {
+    "attempted_url_count": 10,
+    "successful_url_count": 10,
+    "failed_url_count": 0,
+    "http_status_counts": {
+      "200": 10
+    },
+    "conditional_cache_hit_count": 0,
+    "cache_utilization": 0.0,
+    "state_entry_count": 607
+  },
+  "details": {
+    "json_records": 22,
+    "jsonl_records": 22
+  },
+  "msdata_diff": {
+    "old_count": 1740,
+    "new_count": 1742,
+    "added": 2,
+    "removed": 0,
+    "changed": 0
+  },
+  "official_overrides": {
+    "remove_due_count": 0,
+    "evidence_counts": {},
+    "missing_evidence_count": 0
+  },
+  "warnings": []
+}
