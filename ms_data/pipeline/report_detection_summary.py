@@ -26,9 +26,22 @@ def _load_meta(path: Path) -> dict[str, Any]:
     return data
 
 
+def _parse_candidate_count(meta: dict[str, Any]) -> int:
+    raw = meta.get("candidate_count", 0)
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
+        raise ValueError(f"invalid candidate_count in meta file: {raw!r}")
+    try:
+        count = int(raw)
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError(f"invalid candidate_count in meta file: {raw!r}") from None
+    if count < 0:
+        raise ValueError(f"invalid candidate_count in meta file: {raw!r}")
+    return count
+
+
 def _outputs(meta: dict[str, Any]) -> dict[str, Any]:
     return {
-        "candidate_count": int(meta.get("candidate_count", 0)),
+        "candidate_count": _parse_candidate_count(meta),
         "fast_path": str(bool(meta.get("fast_path", False))).lower(),
         "age_coverage": meta.get("age_coverage", 0.0),
         "fallback_reason": meta.get("fallback_reason") or "none",
@@ -37,8 +50,9 @@ def _outputs(meta: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _summary_lines(meta: dict[str, Any], update_mode: str) -> list[str]:
-    outputs = _outputs(meta)
+def _summary_lines(
+    meta: dict[str, Any], update_mode: str, outputs: dict[str, Any]
+) -> list[str]:
     return [
         "### Change Detection",
         f"- update_mode: {update_mode}",
@@ -61,12 +75,15 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         meta = _load_meta(args.meta)
+        outputs = _outputs(meta)
     except ValueError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
 
-    write_github_output(args.github_output, _outputs(meta))
-    append_step_summary(_summary_lines(meta, args.update_mode), args.step_summary)
+    write_github_output(args.github_output, outputs)
+    append_step_summary(
+        _summary_lines(meta, args.update_mode, outputs), args.step_summary
+    )
     return 0
 
 

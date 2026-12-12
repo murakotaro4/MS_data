@@ -11,7 +11,10 @@ from typing import Any
 
 from ms_data.audit.audit_official_overrides import build_audit
 from ms_data.core import paths
-from ms_data.core.json_io import load_json_or_default as _load_json
+from ms_data.core.json_io import (
+    load_json_dict_or_default,
+    load_json_list_or_default,
+)
 from ms_data.core.paths import OFFICIAL_OVERRIDES_DIR
 from ms_data.gh.outputs import append_step_summary, write_github_output
 from ms_data.pipeline import update_msdata
@@ -27,10 +30,8 @@ def _count_jsonl(path: Path | None) -> int:
 
 
 def _records_index(path: Path | None) -> dict[str, dict[str, Any]]:
-    if path is None or not path.exists():
-        return {}
-    data = _load_json(path, [])
-    if not isinstance(data, list):
+    data = load_json_list_or_default(path)
+    if not data:
         return {}
     indexed, _, _ = report_msdata_diff.index_by_name(data)
     return indexed
@@ -223,18 +224,10 @@ def build_report(
     min_detail_record_ratio: float = 0.80,
     full_diff_warning_count: int = 200,
 ) -> dict[str, Any]:
-    index_data = _load_json(index_path, [])
-    changed_index = _load_json(changed_index_path, [])
-    changed_meta = _load_json(changed_meta_path, {})
-    detail_state = _load_json(detail_fetch_state_path, {})
-    if not isinstance(index_data, list):
-        index_data = []
-    if not isinstance(changed_index, list):
-        changed_index = []
-    if not isinstance(changed_meta, dict):
-        changed_meta = {}
-    if not isinstance(detail_state, dict):
-        detail_state = {}
+    index_data = load_json_list_or_default(index_path)
+    changed_index = load_json_list_or_default(changed_index_path)
+    changed_meta = load_json_dict_or_default(changed_meta_path)
+    detail_state = load_json_dict_or_default(detail_fetch_state_path)
     detail_items = detail_state.get("items", detail_state)
     if not isinstance(detail_items, dict):
         detail_items = {}
@@ -292,14 +285,8 @@ def build_report(
     else:
         old_count = new_count = added = removed = changed = 0
 
-    details_json = _load_json(details_json_path, [])
-    details_json_count = len(details_json) if isinstance(details_json, list) else 0
-
-    fetch_stats: dict[str, Any] = {}
-    if fetch_stats_path is not None:
-        loaded_stats = _load_json(fetch_stats_path, {})
-        if isinstance(loaded_stats, dict):
-            fetch_stats = loaded_stats
+    details_json_count = len(load_json_list_or_default(details_json_path))
+    fetch_stats = load_json_dict_or_default(fetch_stats_path)
 
     report: dict[str, Any] = {
         "schema_version": "1",

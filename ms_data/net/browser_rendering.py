@@ -25,6 +25,8 @@ import time
 
 import httpx
 
+from ms_data.core.env import parse_finite_float
+
 API_BASE = "https://api.cloudflare.com/client/v4"
 
 # 1 プロセスあたりのブラウザ時間の上限（無料枠 10 分/日のうち、同日の他ステップ・
@@ -114,27 +116,26 @@ class BrowserRenderingFetcher:
             ) from None
         # 値は "3820.835693359375" のような小数のミリ秒。上限判定が甘くならないよう切り上げる。
         try:
-            used_ms = float(r.headers.get("X-Browser-Ms-Used", "0"))
+            used_ms = parse_finite_float(
+                r.headers.get("X-Browser-Ms-Used", "0"), name="X-Browser-Ms-Used"
+            )
         except ValueError:
-            used_ms = math.nan
-        if math.isfinite(used_ms):
-            self.stats["browser_rendering_ms"] += max(math.ceil(used_ms), 0)
-        else:
             print(
                 "warning: unreadable browser time header; not counted "
                 f"(HTTP {r.status_code}): {url}",
                 file=sys.stderr,
             )
+        else:
+            self.stats["browser_rendering_ms"] += max(math.ceil(used_ms), 0)
         return r
 
     def _retry_after(self, r: httpx.Response) -> float:
         """429 の待機秒数。Retry-After が有限の数値でなければ既定の待機を使う。"""
         try:
-            wait = float(r.headers.get("Retry-After", ""))
+            wait = parse_finite_float(
+                r.headers.get("Retry-After", ""), name="Retry-After"
+            )
         except ValueError:
-            return self.rate_limit_wait_seconds
-        # inf は time.sleep が OverflowError、nan は待機なしの即時再試行になる。
-        if not math.isfinite(wait):
             return self.rate_limit_wait_seconds
         return max(wait, 0.0)
 
@@ -187,14 +188,10 @@ def _env_number(name: str, default: float) -> float:
     if not raw:
         return default
     try:
-        value = float(raw)
+        return parse_finite_float(raw, name=name)
     except ValueError:
-        value = math.nan
-    # inf / nan は int() 変換や time.sleep で例外になるため、不正値として扱う。
-    if not math.isfinite(value):
         print(f"warning: invalid {name}={raw!r}; using {default:g}", file=sys.stderr)
         return default
-    return value
 
 
 def from_env() -> BrowserRenderingFetcher | None:
