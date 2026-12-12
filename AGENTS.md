@@ -167,10 +167,8 @@
 - データ自動更新 PR（`data/auto-update-*`）は上記「GitHub Actions 運用」の auto review / resume の仕組み（対象選定・マーカーによる投稿抑止・既定 3 試行）をそのまま使う。コード変更が混ざった PR はデータ更新扱いにしない。
 
 #### CLI での任意の事前確認
-- 非対話レビューは `codex exec` を使い、`-m`（モデル）と `-c model_reasoning_effort="..."` を同時指定。基本は `medium`。
-- reasoning effort はモデル仕様に合わせる（`gpt-5.3-codex` 系は `low`/`medium`/`high`/`xhigh`、`gpt-5.4` は `none` も可）。
-- 正式モデル名は `gpt-5.3-codex-spark` / `gpt-5.4` / `gpt-5.4-mini`（`SPARC` ではなく `spark`）。
-- 実行例: `codex exec -m gpt-5.4 -c model_reasoning_effort="medium" "このブランチの差分をレビューし、重大度順に指摘してください。"`
+- CLIで任意の事前確認をする場合は、利用中のクライアントで選択可能なモデルと推論設定を確認する。ユーザー指定を優先する。
+- T3で委任するときは共有の振り分け表を参照する。GitHub上の必須レビューとCIの条件は変えない。
 
 ## セキュリティ・データ運用
 - 秘密情報や個人情報をコミットしない。認証情報はすべて GitHub Secrets / 環境変数経由（上記メール秘匿運用を参照）。
