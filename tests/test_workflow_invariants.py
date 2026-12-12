@@ -40,6 +40,8 @@ _FORBIDDEN_VARS_RE = re.compile(rf"\bvars\.({_SECRET_ALT})\b")
 _SECRET_VALUE_EXPANSION_RE = re.compile(
     rf"(?:\$\{{?(?:{_SECRET_ALT})\b|\$\{{\{{\s*secrets\.)"
 )
+# Inline step syntax can have a YAML list marker and an outer scalar quote.
+_INLINE_RUN_RE = re.compile(r"""^\s*(?:-\s+)?run\s*:\s*['"]?""")
 _ECHO_OR_PRINTF_RE = re.compile(r"^\s*(?:echo|printf)\b")
 _PYTHON_MODULE_RE = re.compile(r"\bpython3?\s+-m\s+(ms_data\.[A-Za-z0-9_.]+)")
 _TIMEOUT_RE = re.compile(r"^    timeout-minutes:\s*(\d+)\s*(?:#.*)?$")
@@ -116,7 +118,10 @@ def find_secret_hygiene_violations(text: str, filename: str) -> list[str]:
                 f"{filename}:{lineno}: `{secret}` は vars. ではなく secrets.{secret} "
                 "経由で渡してください"
             )
-        if _ECHO_OR_PRINTF_RE.search(line) and _SECRET_VALUE_EXPANSION_RE.search(line):
+        command = _INLINE_RUN_RE.sub("", line, count=1)
+        if _ECHO_OR_PRINTF_RE.search(command) and _SECRET_VALUE_EXPANSION_RE.search(
+            command
+        ):
             offenders.append(
                 f"{filename}:{lineno}: public リポジトリのログ露出を防ぐため秘密情報を "
                 "echo / printf で出力しないでください"
@@ -359,3 +364,31 @@ def test_stdlib_closure_checker_detects_transitive_lazy_third_party_import() -> 
         },
     )
     assert any("bs4" in v for v in violations)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        '    - run: echo "$GMAIL_APP_PASSWORD"',
+        '      run: echo "${{ secrets.CODEX_TRIGGER_PAT }}"',
+        """      run: 'printf "%s" "$CLOUDFLARE_API_TOKEN"'""",
+        '      run: "echo ${GMAIL_ADDRESS}"',
+        '      run: |\n        printf "%s" "$GMAIL_TO"',
+    ],
+)
+def test_secret_output_is_flagged_in_inline_and_block_steps(step: str) -> None:
+    violations = find_secret_hygiene_violations("steps:\n" + step, "action.yml")
+    assert len(violations) == 1, violations
+    assert "echo / printf" in violations[0]
+    assert "GMAIL" not in violations[0]
+
+
+def test_secret_guard_ignores_names_comments_and_normal_uses() -> None:
+    steps = """
+    - name: echo "$GMAIL_ADDRESS"
+      # run: echo "${{ secrets.CODEX_TRIGGER_PAT }}"
+      run: echo "count=$COUNT"
+      env:
+        GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+    """
+    assert not find_secret_hygiene_violations(steps, "action.yml")
