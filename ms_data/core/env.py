@@ -8,7 +8,10 @@ import os
 
 def parse_finite_float(raw: str | int | float, *, name: str = "value") -> float:
     """有限の浮動小数点数へ変換する。inf / -inf / nan は ValueError にする。"""
-    value = float(raw)
+    try:
+        value = float(raw)
+    except OverflowError:
+        raise ValueError(f"{name} must be finite") from None
     if not math.isfinite(value):
         raise ValueError(f"{name} must be finite: {raw!r}")
     return value

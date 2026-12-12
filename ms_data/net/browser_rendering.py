@@ -18,6 +18,7 @@ atwiki は GitHub Actions からの直接取得に Cloudflare の bot チャレ�
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -115,17 +116,17 @@ class BrowserRenderingFetcher:
             ) from None
         # 値は "3820.835693359375" のような小数のミリ秒。上限判定が甘くならないよう切り上げる。
         try:
-            used_ms = float(r.headers.get("X-Browser-Ms-Used", "0"))
+            used_ms = parse_finite_float(
+                r.headers.get("X-Browser-Ms-Used", "0"), name="X-Browser-Ms-Used"
+            )
         except ValueError:
-            used_ms = math.nan
-        if math.isfinite(used_ms):
-            self.stats["browser_rendering_ms"] += max(math.ceil(used_ms), 0)
-        else:
             print(
                 "warning: unreadable browser time header; not counted "
                 f"(HTTP {r.status_code}): {url}",
                 file=sys.stderr,
             )
+        else:
+            self.stats["browser_rendering_ms"] += max(math.ceil(used_ms), 0)
         return r
 
     def _retry_after(self, r: httpx.Response) -> float:

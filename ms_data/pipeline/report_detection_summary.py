@@ -28,12 +28,15 @@ def _load_meta(path: Path) -> dict[str, Any]:
 
 def _parse_candidate_count(meta: dict[str, Any]) -> int:
     raw = meta.get("candidate_count", 0)
-    if isinstance(raw, bool):
+    if isinstance(raw, bool) or (isinstance(raw, float) and not raw.is_integer()):
         raise ValueError(f"invalid candidate_count in meta file: {raw!r}")
     try:
-        return int(raw)
+        count = int(raw)
     except (TypeError, ValueError, OverflowError):
         raise ValueError(f"invalid candidate_count in meta file: {raw!r}") from None
+    if count < 0:
+        raise ValueError(f"invalid candidate_count in meta file: {raw!r}")
+    return count
 
 
 def _outputs(meta: dict[str, Any]) -> dict[str, Any]:

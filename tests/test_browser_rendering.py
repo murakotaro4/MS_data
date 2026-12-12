@@ -354,3 +354,18 @@ def test_data_update_passes_cloudflare_credentials_via_secrets(start: str, end: 
         block,
         ["vars.CLOUDFLARE", "echo \"$CLOUDFLARE", "echo $CLOUDFLARE", "set -x"],
     )
+
+
+@pytest.mark.parametrize("header", ["inf", "-inf", "nan", "1e999", "hidden-raw-value"])
+def test_invalid_browser_time_never_leaks_or_increases_usage(header, capsys):
+    def handler(_request: httpx.Request) -> httpx.Response:
+        response = _ok()
+        response.headers["X-Browser-Ms-Used"] = header
+        return response
+
+    fetcher = _fetcher(handler)
+    assert fetcher.fetch(URL) == PAGE
+    assert fetcher.stats["browser_rendering_ms"] == 0
+    warning = capsys.readouterr().err
+    assert "unreadable browser time header" in warning
+    assert header not in warning

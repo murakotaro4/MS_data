@@ -192,7 +192,8 @@ def test_audit_official_overrides_survives_non_object_auxiliary_json(
 
 
 @pytest.mark.parametrize(
-    "raw_value", ["null", '"abc"', "1e999", "-1e999", "true", "[]", "{}"]
+    "raw_value",
+    ["null", '"abc"', "1e999", "-1e999", "true", "[]", "{}", "-1", "0.5", '"-5"'],
 )
 def test_report_detection_summary_rejects_unreadable_candidate_count(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], raw_value: str
@@ -214,4 +215,18 @@ def test_report_detection_summary_rejects_unreadable_candidate_count(
     )
 
     assert rc == 2
+    assert not (tmp_path / "out").exists()
+    assert not (tmp_path / "summary").exists()
     assert "error: invalid candidate_count in meta file" in capsys.readouterr().err
+
+
+def test_large_integer_converts_to_a_validation_error() -> None:
+    with pytest.raises(ValueError, match="quota must be finite"):
+        parse_finite_float(10**400, name="quota")
+
+
+@pytest.mark.parametrize("raw", [0, 7, "7", 7.0])
+def test_integral_count_from_legacy_meta(raw) -> None:
+    assert report_detection_summary._outputs({"candidate_count": raw})[
+        "candidate_count"
+    ] == int(raw)
