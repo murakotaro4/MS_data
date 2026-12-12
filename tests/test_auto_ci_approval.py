@@ -36,7 +36,10 @@ def test_preflight_has_no_mutations_and_reports_eligibility(
         ],
         deps=deps,
     )
-    assert output.read_text().splitlines()[-1] == f"eligible={str(eligible).lower()}"
+    assert (
+        output.read_text(encoding="utf-8").splitlines()[-1]
+        == f"eligible={str(eligible).lower()}"
+    )
     assert not any("POST" in call or call[1:3] == ["pr", "merge"] for call in calls)
 
 

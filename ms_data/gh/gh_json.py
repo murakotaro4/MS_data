@@ -28,6 +28,7 @@ def run_gh(args: list[str], *, env_overrides: dict[str, str] | None = None) -> s
     kwargs: dict[str, Any] = {
         "check": True,
         "text": True,
+        "encoding": "utf-8",
         "stdout": subprocess.PIPE,
         "stderr": subprocess.PIPE,
     }

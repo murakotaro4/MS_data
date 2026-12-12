@@ -676,7 +676,7 @@ def test_resume_with_successful_review_still_requires_latest_head_ci(
     )
     with pytest.raises(RuntimeError, match=reason):
         auto_review_resume.cmd_resume(_args(tmp_path, pat_available="false"), deps)
-    summary = (tmp_path / "summary.md").read_text()
+    summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
     assert "### Auto Review Resume" in summary
     assert "- failed: #97" in summary
     assert f"reason={reason}" in summary

@@ -24,6 +24,7 @@ def test_run_gh_uses_existing_subprocess_contract(monkeypatch):
         "kwargs": {
             "check": True,
             "text": True,
+            "encoding": "utf-8",
             "stdout": subprocess.PIPE,
             "stderr": subprocess.PIPE,
         },

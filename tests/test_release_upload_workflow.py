@@ -87,7 +87,7 @@ def test_release_upload(
             import json, os, sys
             from pathlib import Path
             args = sys.argv[1:]
-            with open(os.environ['CALLS'], 'a') as stream:
+            with open(os.environ['CALLS'], 'a', encoding='utf-8') as stream:
                 stream.write(json.dumps(args) + '\\n')
             if args[:2] == ['release', 'view']:
                 if '--json' in args and 'assets' in args:
@@ -137,9 +137,12 @@ def test_release_upload(
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=30,
     )
-    calls = [json.loads(line) for line in calls_path.read_text().splitlines()]
+    calls = [
+        json.loads(line) for line in calls_path.read_text(encoding="utf-8").splitlines()
+    ]
     uploads = [args for args in calls if args[:2] == ["release", "upload"]]
     assert uploads == [
         ["release", "upload", "test-release", str(snapshot), "msData.json"]
@@ -148,7 +151,7 @@ def test_release_upload(
     ]
     creates = [args for args in calls if args[:2] == ["release", "create"]]
     assert len(creates) == int(not existing_release)
-    output = output_path.read_text()
+    output = output_path.read_text(encoding="utf-8")
     if upload_failure or not snapshot_exists:
         assert result.returncode == 7
         assert output == ""
