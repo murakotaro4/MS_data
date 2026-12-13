@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-13T00:54:36Z",
+  "report_date": "20261213",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "1fa97b89776829e88bb0ec88e5f40c638545371d"
+  },
+  "github": {
+    "run_id": "49047825279",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "0ece45a2161b92a7c5ace3d7e3c0581b4a41357763a609f1e28dc6a5d4876fa3",
+      "size_bytes": 149439,
+      "record_count": 607
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "e356ae540bb65c574276d2fb822da081fa886d68b626b2b3934a3f1b36154a7a",
+      "size_bytes": 40218,
+      "record_count": 34
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "60dd6dfeadf65e72c983a2a1585571a7a49d475439e9c9f327194394b3485aaf",
+      "size_bytes": 52582,
+      "record_count": 34
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "73f069fc1e9d691350b916011fffdce03053bbb15a10ebcf22492c33ee4e7abd",
+      "file_count": 26,
+      "size_bytes": 4807853
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "962f178e9db6febfa339bb3bc09da0e4c29aa4521ca1b11057bae80fd0947f6a",
+      "size_bytes": 2697696,
+      "record_count": 1744
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261213.md",
+      "sha256": "8d4ff5b20852d62e3e12c235f593dd5ca53bae29adeed53814fe166f6d1e937b",
+      "size_bytes": 2353
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261213-run-49047825279",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261213-run-49047825279",
+    "asset_name": "raw_snapshot_20261213_run49047825279.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261213-run-49047825279"
+  }
+}
