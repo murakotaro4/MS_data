@@ -82,6 +82,7 @@ from ms_data.scraping.detail_page import (
     parse_details,
 )
 from ms_data.scraping.fetch_state import (
+    is_detail_parse_failure,
     load_detail_fetch_state,
     remember_detail_fetch,
     remember_detail_fetch_failure,
@@ -198,6 +199,9 @@ def cmd_details(args: argparse.Namespace) -> int:
         getattr(args, "detail_fetch_state_out", "") or "cache/detail_fetch_state.json"
     )
     detail_state = load_detail_fetch_state(detail_state_path)
+    parse_failures_before_run = {
+        url for url, entry in detail_state.items() if is_detail_parse_failure(entry)
+    }
     run_started_at = datetime.now(timezone.utc)
     t_start = time.monotonic()
     overrides_dir = Path(getattr(args, "overrides_dir", OFFICIAL_OVERRIDES_DIR))
@@ -278,6 +282,9 @@ def cmd_details(args: argparse.Namespace) -> int:
                     or getattr(getattr(e, "response", None), "status_code", None),
                 )
                 print(f"WARN: failed {url}: {e}", file=sys.stderr)
+            entry = detail_state[url]
+            if url in parse_failures_before_run and is_detail_parse_failure(entry):
+                entry["repeated_parse_failure"] = True
             if args.limit and written >= args.limit:
                 break
     write_detail_fetch_state(

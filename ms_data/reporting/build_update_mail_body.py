@@ -202,6 +202,18 @@ def _quality_bullets(quality: dict) -> list[str]:
         attempted = _int(detail.get("attempted_url_count"))
         if failed:
             lines.append(f"- detail_fetch_failed: {failed}/{attempted}")
+            exceptions = _int(detail.get("parse_exception_count"))
+            if 0 < exceptions <= failed:
+                lines.append(f"- detail_parse_errors: {exceptions}")
+        repeated = detail.get("repeated_parse_failures")
+        if isinstance(repeated, list):
+            names = "、".join(
+                " ".join(name.split())
+                for name in repeated
+                if isinstance(name, str) and name.strip()
+            )
+            if names:
+                lines.append(f"- repeated_parse_failures: {names}")
     fetch = quality.get("fetch")
     totals = fetch.get("totals") if isinstance(fetch, dict) else None
     if isinstance(totals, dict):

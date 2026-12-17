@@ -44,6 +44,13 @@ def load_detail_fetch_state(path: Path) -> dict[str, dict[str, Any]]:
     }
 
 
+def is_detail_parse_failure(entry: dict[str, Any]) -> bool:
+    """取得後の抽出結果が空だった場合と、解析中の例外を数える。"""
+    if entry.get("ok") is True:
+        return entry.get("parse_status") == "failed"
+    return entry.get("failure_stage") == "parse_failed"
+
+
 def _utc_iso(value: datetime) -> str:
     """datetime を UTC の ISO 8601（"Z" 終端）文字列にする。"""
     return value.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")

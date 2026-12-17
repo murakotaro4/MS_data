@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import pytest
 
 from ms_data.reporting.build_atwiki_quality_report import build_report
@@ -343,6 +345,55 @@ def _write_minimal_inputs(tmp_path):
         "--fetch-stats", str(tmp_path / "missing_stats.json"),
         "--overrides-dir", str(tmp_path / "no_overrides"),
     ]  # fmt: skip
+
+
+def test_repeated_parse_failures_only_include_current_candidates(
+    tmp_path: Path,
+) -> None:
+    import json
+
+    from ms_data.reporting.build_atwiki_quality_report import main
+
+    args = _write_minimal_inputs(tmp_path)
+    now = "2026-12-17T00:00:00Z"
+    failed = {
+        "name": "ファントムガンダム",
+        "attempted_at": now,
+        "ok": True,
+        "http_status": 200,
+        "parse_status": "failed",
+        "repeated_parse_failure": True,
+    }
+    items = {
+        "a": failed,
+        "b": {**failed, "name": "初回", "repeated_parse_failure": False},
+        "c": {**failed, "name": "前回のみ", "attempted_at": "2026-12-16T00:00:00Z"},
+        "d": {**failed, "name": "候補外"},
+        "e": {
+            "name": "解析例外の機体",
+            "attempted_at": now,
+            "ok": False,
+            "http_status": 200,
+            "failure_stage": "parse_failed",
+            "repeated_parse_failure": True,
+        },
+    }
+    write_json(tmp_path / "index_changed.json", [{"url": u} for u in "abce"])
+    write_json(tmp_path / "index_changed_meta.json", {"candidate_count": 4})
+    write_json(tmp_path / "state.json", {"run_started_at": now, "items": items})
+    out = tmp_path / "quality.json"
+    args.extend(
+        ["--report-date", "20261217", "--source-run-id", "1", "--out", str(out)]
+    )
+    assert main(args) == 0
+
+    report = json.loads(out.read_text(encoding="utf-8"))
+    detail = report["detail_fetch"]
+    assert detail["repeated_parse_failures"] == ["ファントムガンダム", "解析例外の機体"]
+    assert detail["successful_url_count"] == 2
+    assert detail["failed_url_count"] == 2
+    assert detail["parse_exception_count"] == 1
+    assert "repeated_parse_failure" in {w["id"] for w in report["warnings"]}
 
 
 def test_main_writes_report_github_output_and_step_summary(tmp_path, capsys):

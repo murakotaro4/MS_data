@@ -138,6 +138,15 @@ def _min_coverage(facts: dict[str, str]) -> tuple[str, Decimal]:
     return text, rate
 
 
+def _detail_failure_title(facts: dict[str, str]) -> str:
+    failed = facts.get("detail_fetch_failed")
+    if not failed:
+        return "詳細ページの取得失敗率が高い"
+    if errors := facts.get("detail_parse_errors"):
+        return f"詳細ページの処理失敗: {failed}ページ（うち解析エラー{errors}ページ）"
+    return f"詳細ページの取得失敗: {failed}ページ"
+
+
 def _technical(facts: dict[str, str], *, has_detail_link: bool) -> list[str]:
     """平常時は取得の概要を1行にまとめ、選定方式の切替時だけ理由を添える。"""
     parts: list[str] = []
@@ -172,12 +181,17 @@ def _technical(facts: dict[str, str], *, has_detail_link: bool) -> list[str]:
             "age_coverage",
             "fallback_reason",
             "min_age_coverage",
+            "repeated_parse_failures",
+            "detail_parse_errors",
         }:
             continue
         # 実行IDは詳細レポートのリンク先で分かるため、リンクがある場合は省く。
         if has_detail_link and key in {"run_id", "source_run_id"}:
             continue
-        items.append(_mail_field(key, value))
+        if key == "detail_fetch_failed" and "detail_parse_errors" in facts:
+            items.append(_detail_failure_title(facts))
+        else:
+            items.append(_mail_field(key, value))
     return items
 
 
@@ -213,12 +227,21 @@ def build_mail_view(body: str) -> MailView:
                 ],
             )
         )
+    if names := facts.get("repeated_parse_failures"):
+        attention.append(
+            MailCard(
+                f"解析失敗が継続: {names}",
+                [
+                    "ページは取得できましたが、2回以上続けて機体データを読み取れませんでした。",
+                    "次の対応: atwikiの機体ページで必須項目の空欄や表の見出しを確認してください。",
+                ],
+            )
+        )
     warning_ids = facts.get("atwiki_quality_warnings", "").split(", ")
     if "high_failure_rate" in warning_ids:
-        failed = facts.get("detail_fetch_failed", "")
         skips = facts.get("browser_rendering_budget_skips", "")
         lines = [
-            "取得できなかったページは前回の値を維持し、次回以降の実行で取り直します。"
+            "処理に失敗したページは前回の値を維持し、次回以降の実行で取り直します。"
         ]
         if skips:
             lines.insert(
@@ -230,14 +253,7 @@ def build_mail_view(body: str) -> MailView:
             "次の対応: 数日続く場合は、詳細レポートで失敗理由と代替取得の使用量を"
             "確認してください。"
         )
-        attention.append(
-            MailCard(
-                f"詳細ページの取得失敗: {failed}ページ"
-                if failed
-                else "詳細ページの取得失敗率が高い",
-                lines,
-            )
-        )
+        attention.append(MailCard(_detail_failure_title(facts), lines))
     # optional監査の未指定は失敗扱いにしない。安心文には監査の添付範囲を明示する。
     if attention:
         action = "対応が必要です。下の対象と次の対応を確認してください。"
