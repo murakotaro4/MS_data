@@ -25,10 +25,11 @@ def normalize_row_label(s: str) -> str:
 
     - 注記用の半角カッコ内（例: ( +25 )）のみ除去。
     - 全角カッコ（例: 旋回（地上）/（宇宙））は保持。
+    - 半角の山括弧（例: <通常時>）は FIELD_MAP に合わせて全角に統一。
     - 余白は1つへ圧縮。
     """
     s = re.sub(r"\(.*?\)", "", s)
-    return clean_text(s)
+    return clean_text(s.replace("<", "＜").replace(">", "＞"))
 
 
 # 出力JSONのキー表記揺れ → 正規キー
