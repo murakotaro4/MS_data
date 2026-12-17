@@ -118,7 +118,7 @@ def evaluate_quality_warnings(
             warnings.append(
                 _warning(
                     "high_failure_rate",
-                    "詳細取得の失敗率がしきい値を超えています。",
+                    "詳細ページの取得失敗と解析例外の割合がしきい値を超えています。",
                     observed=round(failure_rate, 6),
                     threshold=max_failure_rate,
                 )
@@ -135,6 +135,17 @@ def evaluate_quality_warnings(
                     threshold=min_detail_record_ratio,
                 )
             )
+
+    repeated = detail_fetch.get("repeated_parse_failures")
+    if repeated:
+        warnings.append(
+            _warning(
+                "repeated_parse_failure",
+                "詳細ページを取得後、2回以上続けて解析に失敗した機体があります。",
+                observed=len(repeated),
+                threshold=0,
+            )
+        )
 
     changed_total = sum(
         int(msdata_diff.get(key, 0) or 0) for key in ("added", "removed", "changed")
@@ -257,10 +268,21 @@ def build_report(
     else:
         candidate_state_entries = []
     http_status_counts: Counter[str] = Counter()
+    repeated_parse_failures: set[str] = set()
+    parse_exception_count = 0
     for entry in candidate_state_entries:
         status = entry.get("http_status")
         key = str(status) if status is not None else "unknown"
         http_status_counts[key] += 1
+        if entry.get("failure_stage") == "parse_failed" and _is_failed_fetch(entry):
+            parse_exception_count += 1
+        name = entry.get("name")
+        if (
+            entry.get("repeated_parse_failure") is True
+            and isinstance(name, str)
+            and name.strip()
+        ):
+            repeated_parse_failures.add(name.strip())
 
     failed_attempt_count = sum(
         1 for entry in candidate_state_entries if _is_failed_fetch(entry)
@@ -314,6 +336,8 @@ def build_report(
             "attempted_url_count": attempted_url_count,
             "successful_url_count": successful_url_count,
             "failed_url_count": failed_url_count,
+            "parse_exception_count": parse_exception_count,
+            "repeated_parse_failures": sorted(repeated_parse_failures),
             "http_status_counts": dict(sorted(http_status_counts.items())),
             "conditional_cache_hit_count": conditional_cache_hit_count,
             "cache_utilization": round(cache_utilization, 6),

@@ -49,6 +49,12 @@
         "attempted_url_count": {"type": "integer", "minimum": 0},
         "successful_url_count": {"type": "integer", "minimum": 0},
         "failed_url_count": {"type": "integer", "minimum": 0},
+        "parse_exception_count": {"type": "integer", "minimum": 0},
+        "repeated_parse_failures": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1},
+          "uniqueItems": true
+        },
         "http_status_counts": {"type": "object"},
         "conditional_cache_hit_count": {"type": "integer", "minimum": 0},
         "cache_utilization": {"type": "number", "minimum": 0}
