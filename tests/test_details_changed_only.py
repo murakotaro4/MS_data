@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import httpx
+import pytest
 
 import ms_data.scraping.scrape_msdata as sm
+
+from helpers import write_json
 
 
 def _resp(
@@ -153,6 +157,78 @@ def test_cmd_details_records_current_fetch_failure(monkeypatch, tmp_path: Path):
     assert state["items"][url]["attempted_at"]
     assert state["items"][url]["error"] == "timeout"
     assert "fetched_at" not in state["items"][url]
+
+
+def _run_details(
+    *urls: str, changed_only: bool = False
+) -> dict[str, dict[str, object]]:
+    write_json(Path("index.json"), [{"url": u, "name": "テスト機"} for u in urls])
+    args = ["details", "--in", "index.json", "--no-network"]
+    if changed_only:
+        args.append("--changed-only")
+    assert sm.main(args) == 0
+    state = json.loads(sm.paths.DETAIL_FETCH_STATE_JSON.read_text(encoding="utf-8"))
+    return state["items"]
+
+
+def test_repeated_parse_failure_by_url_and_run(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    url = "https://example.test/ms/1"
+    other = "https://example.test/ms/2"
+    monkeypatch.setattr(sm, "get_client", object)
+    monkeypatch.setattr(
+        sm.CacheHTTP, "get", Mock(return_value=("", {"http_status": 200}))
+    )
+    parse = Mock(return_value={})
+    monkeypatch.setattr(sm, "parse_details", parse)
+
+    first = _run_details(url, url)[url]
+    assert first["ok"] is True and first["parse_status"] == "failed"
+    assert "repeated_parse_failure" not in first
+
+    parse.side_effect = ValueError("parse")
+    second = _run_details(url, other)
+    assert second[url]["ok"] is False and second[url]["failure_stage"] == "parse_failed"
+    assert second[url].get("repeated_parse_failure") is True
+    assert "repeated_parse_failure" not in second[other]
+
+    parse.side_effect = None
+    third = _run_details(url, other)
+    assert third[url].get("repeated_parse_failure") is True
+    assert third[other].get("repeated_parse_failure") is True
+
+    fourth = _run_details(url)
+    assert fourth[url].get("repeated_parse_failure") is True
+    assert fourth[other] == third[other]
+
+
+@pytest.mark.parametrize("outcome", ["fetch_failed", "skipped", "parsed"])
+def test_repeated_parse_failure_resets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, outcome: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    url = "https://example.test/ms/1"
+    previous = {"ok": True, "parse_status": "failed", "repeated_parse_failure": True}
+    write_json(sm.paths.DETAIL_FETCH_STATE_JSON, {"items": {url: previous}})
+    monkeypatch.setattr(sm, "get_client", object)
+    fetch = Mock(return_value=("", {"http_status": 200}))
+    if outcome == "fetch_failed":
+        fetch.side_effect = TimeoutError()
+    monkeypatch.setattr(sm.CacheHTTP, "get", fetch)
+    parse = Mock(return_value={1: {"MS名": "テスト機_LV1"}})
+    monkeypatch.setattr(sm, "parse_details", parse)
+
+    current = _run_details(url, changed_only=outcome == "skipped")[url]
+    assert current.get("parse_status", current.get("failure_stage")) == outcome
+    assert "repeated_parse_failure" not in current
+
+    fetch.side_effect = None
+    parse.return_value = {}
+    next_failure = _run_details(url)[url]
+    assert next_failure["parse_status"] == "failed"
+    assert "repeated_parse_failure" not in next_failure
 
 
 def test_changed_only_with_two_urls(monkeypatch, tmp_path: Path):

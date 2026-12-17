@@ -1,3 +1,4 @@
+from ms_data.scraping.detail_page import extract_source_rows
 from ms_data.scraping.scrape_msdata import parse_details
 
 
@@ -33,6 +34,61 @@ def test_parse_details_transform_and_fullst_fixture(load_fixture):
 
     assert [entry["name"] for entry in lv2["fullst"]] == ["強行出撃"]
     assert all(entry["points"] is None for entry in lv2["fullst"])
+
+
+HALFWIDTH_LABELS_HTML = """
+<title>ファントムガンダム</title>
+<div id="table_hanyou"><table>
+  <tr><th></th><th>LV1</th></tr>
+  <tr><th>Cost</th><td>750</td></tr>
+  <tr><th>機体HP</th><td>28000</td></tr>
+  <tr><th>耐実弾補正</th><td>28</td></tr>
+  <tr><th>耐ビーム補正</th><td>25</td></tr>
+  <tr><th>耐格闘補正</th><td>29</td></tr>
+  <tr><th>射撃補正</th><td>35</td></tr>
+  <tr><th>格闘補正</th><td>40</td></tr>
+  <tr><th>スピード&lt;通常時&gt;</th><td>140</td></tr>
+  <tr><th>スピード&lt;変形時&gt;</th><td>195</td></tr>
+  <tr><th>高速移動&lt;通常時&gt;</th><td>225</td></tr>
+  <tr><th>高速移動&lt;変形時&gt;</th><td>240</td></tr>
+  <tr><th>スラスター</th><td>80</td></tr>
+  <tr><th>旋回（地上）&lt;通常時&gt;[度/秒]</th><td>81</td></tr>
+  <tr><th>旋回（地上）&lt;変形時&gt;[度/秒]</th><td>66</td></tr>
+  <tr><th>旋回（宇宙）&lt;通常時&gt;[度/秒]</th><td>87</td></tr>
+  <tr><th>旋回（宇宙）&lt;変形時&gt;[度/秒]</th><td>72</td></tr>
+</table></div>
+<h3>パーツスロット</h3>
+<table>
+  <tr><th>近距離</th><td>22</td></tr>
+  <tr><th>中距離</th><td>21</td></tr>
+  <tr><th>遠距離</th><td>13</td></tr>
+</table>
+"""
+
+
+def test_parse_details_halfwidth_mode_labels() -> None:
+    records = parse_details(HALFWIDTH_LABELS_HTML)
+
+    assert set(records) == {1}
+    rec = records[1]
+    assert rec["MS名"] == "ファントムガンダム_LV1"
+    assert rec["スピード"] == 140
+    assert rec["スピード_変形時"] == 195
+    assert rec["高速移動"] == 225
+    assert rec["高速移動_変形時"] == 240
+    assert rec["旋回_地上_通常時"] == 81
+    assert rec["旋回_地上_変形時"] == 66
+    assert rec["旋回_宇宙_通常時"] == 87
+    assert rec["旋回_宇宙_変形時"] == 72
+
+
+def test_extract_source_rows_preserves_halfwidth_mode_labels() -> None:
+    levels, rows = extract_source_rows(HALFWIDTH_LABELS_HTML)
+
+    assert levels == [1]
+    assert rows["スピード"] == ("スピード<通常時>", ["140"])
+    assert rows["高速移動_変形時"] == ("高速移動<変形時>", ["240"])
+    assert rows["旋回_宇宙_変形時"] == ("旋回（宇宙）<変形時>[度/秒]", ["72"])
 
 
 def test_parse_details_tr5_sparse_fullst_keeps_lv4_record(load_fixture):
