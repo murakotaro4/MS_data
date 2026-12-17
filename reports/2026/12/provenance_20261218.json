@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-17T15:36:48Z",
+  "report_date": "20261218",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "a0fd1350f5dbd0b71ef5c1191ba319e90aa421ca"
+  },
+  "github": {
+    "run_id": "50090221145",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "9724ebda2bd98b671e30d5abc6c70575f2c7d949215bd72b743c19793aed2906",
+      "size_bytes": 149747,
+      "record_count": 608
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "b0c87175fd80b765eabe30fc91342874056ad321a1cf230fb6a87e45249d74d0",
+      "size_bytes": 2464,
+      "record_count": 2
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "4edf5b4cc294cdde90a7ba98d833e78da0e896a4d9ec5505be0ca19682d4c214",
+      "size_bytes": 3196,
+      "record_count": 2
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "fb6b98ae0a77b7707b55a46fd59d52f9b80756785eb3694d28edc6f156985213",
+      "file_count": 8,
+      "size_bytes": 1910426
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "828aede9206aaeada344e02b2825cc0465792c292e300a3d188a29cdef95f6a3",
+      "size_bytes": 2700890,
+      "record_count": 1746
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261218.md",
+      "sha256": "2da4f82e99fbae8f2c3399ec83d3eab2acfd02039fadadf3b8a5d4f04e8ed869",
+      "size_bytes": 1721
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261218-run-50090221145",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261218-run-50090221145",
+    "asset_name": "raw_snapshot_20261218_run50090221145.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261218-run-50090221145"
+  }
+}
