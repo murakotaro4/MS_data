@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-18T15:35:13Z",
+  "report_date": "20261219",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "28ede389755d3f14077a2d6c4a49737e2669b49c"
+  },
+  "github": {
+    "run_id": "50327909501",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "0dfa3278a47d21e60f061e565391b07ba56c0ccab0c9ac63eb81426d7123d976",
+      "size_bytes": 149755,
+      "record_count": 608
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "fa083c36631c6be3de3a303499d6ed3414a9b28f6eb7a586763e2e6196538b44",
+      "size_bytes": 8456,
+      "record_count": 7
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "3d63e2fa32c535a2bf3fa6fcd7c2f7b754d0e440428587c5b7f8ad27aa442e5c",
+      "size_bytes": 11021,
+      "record_count": 7
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "5d531e6b90e3eece00d2d510680082fdfa8d6ab83d7d5fa543285fd421b544e5",
+      "file_count": 10,
+      "size_bytes": 2164454
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "2c1cf8a9f6813564d5a4d2c2ead1a17fc75e93cfa64c0cbc00b73e7597013835",
+      "size_bytes": 2700954,
+      "record_count": 1746
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261219.md",
+      "sha256": "fc282d95e09e941f668f743a90b701322ec915e5ec4b37d749cd5c6d6777167c",
+      "size_bytes": 1353
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261219-run-50327909501",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261219-run-50327909501",
+    "asset_name": "raw_snapshot_20261219_run50327909501.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261219-run-50327909501"
+  }
+}
