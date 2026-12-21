@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-21T18:36:35Z",
+  "report_date": "20261222",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "551c83b55f0d54cd96189a36879d9a31f93a131b"
+  },
+  "github": {
+    "run_id": "50870759273",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "12c979e4b95b1b37f9a705c89dba457fab3c49db5a5fdd545e0bb66d1f15f283",
+      "size_bytes": 149787,
+      "record_count": 608
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "ffbdb134d12d250fa30f83e9db4f3fc686bd5da06c624dde2ce9182cbc8e7891",
+      "size_bytes": 12884,
+      "record_count": 11
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "edf9a64a65a4068d7b7bfea6070eb0c52ba2ecc8003cda82363dea573b401310",
+      "size_bytes": 16861,
+      "record_count": 11
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "620300b8bf404977cc0b2c82f1056d21889c34243a1d86c5a75c5506ffd4da85",
+      "file_count": 14,
+      "size_bytes": 2771395
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "84c55c0a62b5c35b219ff08724470bbbad16e00dea2130788dbe7a50c67fa444",
+      "size_bytes": 2705465,
+      "record_count": 1749
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261222.md",
+      "sha256": "01444f3ef50d16a19fe388ec0ea162f6e6d46ae7ad04a64cb2adc3375538a783",
+      "size_bytes": 1555
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261222-run-50870759273",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261222-run-50870759273",
+    "asset_name": "raw_snapshot_20261222_run50870759273.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261222-run-50870759273"
+  }
+}
