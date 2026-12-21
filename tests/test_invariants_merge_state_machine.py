@@ -28,6 +28,8 @@ from ms_data.gh.auto_review_gate import (
 )
 from ms_data.gh.auto_review_merge import merge_pull_request
 
+from auto_review_helpers import codex_summary_body
+
 _REPO = "owner/repo"
 _PR_NUMBER = "97"
 _HEAD_REF = "data/auto-update-20261120"
@@ -62,6 +64,7 @@ class AutoReviewMergeStateMachine(RuleBasedStateMachine):
         self.file_comments: list[dict[str, Any]] = []
         self.resolved_comment_ids: set[str] = set()
         self.issue_comments: list[dict[str, Any]] = []
+        self.summary: dict[str, Any] | None = None
         self.next_comment_id = 1
 
         self.ci_runs: list[dict[str, Any]] = []
@@ -246,6 +249,21 @@ class AutoReviewMergeStateMachine(RuleBasedStateMachine):
         )
         self.next_comment_id += 1
 
+    @rule(status=st.sampled_from(["in_progress", "completed"]))
+    def codex_update_summary(self, status: str) -> None:
+        if self.pr_state != "OPEN":
+            return
+        if self.summary is None:
+            self.summary = {
+                "user": {"login": _CODEX_BOT},
+                "created_at": self._next_iso(),
+            }
+            self.issue_comments.append(self.summary)
+        self.summary.update(
+            updated_at=self._next_iso(),
+            body=codex_summary_body(self.head_sha, status=status),
+        )
+
     @rule()
     def codex_post_review(self) -> None:
         if self.pr_state != "OPEN":
@@ -403,6 +421,29 @@ TestAutoReviewMergeStateMachine.settings = settings(
     stateful_step_count=25,
     deadline=None,
 )
+
+
+def test_summary_needs_current_head_and_successful_ci() -> None:
+    sm = AutoReviewMergeStateMachine()
+    try:
+        sm.codex_update_summary("completed")
+        sm.push_new_commit()
+        sm.ci_event_for_head("completed", "success", True)
+        sm.attempt_auto_merge()
+        assert sm.merge_api_calls == 0
+        sm.codex_update_summary("in_progress")
+        sm.attempt_auto_merge()
+        assert sm.merge_api_calls == 0
+        sm.ci_event_for_head("completed", "failure", True)
+        sm.codex_update_summary("completed")
+        sm.attempt_auto_merge()
+        assert sm.merge_api_calls == 0
+        sm.ci_event_for_head("completed", "success", True)
+        sm.attempt_auto_merge()
+        assert sm.merge_api_calls == 1
+        assert sm.last_merge_head_sha == sm.head_sha
+    finally:
+        sm.teardown()
 
 
 def test_state_machine_liveness_reaches_approval_and_merge_paths() -> None:

@@ -31,6 +31,22 @@ def codex_review(commit_id: str = HEAD_SHA) -> dict:
     return {"user": {"login": CODEX_BOT}, "commit_id": commit_id}
 
 
+def codex_summary_body(head_sha: str, **changes: object) -> str:
+    review = {
+        "commit_sha": head_sha,
+        "status": "completed",
+        "has_any_findings": False,
+        "has_unresolved_findings": False,
+        **changes,
+    }
+    state = json.dumps({"code_review": review, "security_review": {"status": None}})
+    return (
+        "<!-- codex-pull-request-review-summary -->\n"
+        f"<!-- codex-review-state:v1 {state} -->\n\n"
+        "<details><summary>Codex Review Summary: ✅ Completed</summary></details>"
+    )
+
+
 def codex_finding(commit_id: str = HEAD_SHA) -> dict:
     return {
         "user": {"login": CODEX_BOT},
