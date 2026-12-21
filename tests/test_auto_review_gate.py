@@ -1,10 +1,13 @@
 import pytest
 
-from ms_data.gh.auto_review_gate import evaluate
+from ms_data.gh.auto_review_gate import NO_ISSUES_PREFIX, evaluate
+
+from auto_review_helpers import CODEX_BOT, codex_summary_body
 
 HEAD_SHA = "abc123"
 SINCE = "2026-05-31T08:45:23Z"
 CODEX_USER = {"login": "chatgpt-codex-connector"}
+FULL_HEAD = "a" * 40
 
 
 @pytest.mark.parametrize(
@@ -45,7 +48,7 @@ def test_no_issue_comment_is_terminal_and_mergeable(body):
     assert result["stop_reason"] == "none"
 
 
-def test_review_summary_comment_is_not_terminal():
+def test_empty_review_summary_is_not_terminal() -> None:
     result = evaluate(
         reviews=[],
         file_comments=[],
@@ -68,6 +71,77 @@ def test_review_summary_comment_is_not_terminal():
 
     assert result["no_issue_comment_count"] == 0
     assert result["merge_ok"] is False
+    assert result["stop_reason"] == "no_response"
+
+
+def test_summary_edited_for_new_head_is_terminal_but_old_receipt_is_not() -> None:
+    comment = {
+        "user": {"login": CODEX_BOT},
+        "created_at": "2026-05-31T08:00:00Z",
+        "updated_at": SINCE,
+    }
+    result = evaluate(
+        reviews=[],
+        file_comments=[],
+        issue_comments=[
+            {**comment, "body": codex_summary_body(FULL_HEAD)},
+            {**comment, "body": NO_ISSUES_PREFIX},
+        ],
+        reactions=[],
+        head_sha=FULL_HEAD,
+        since=SINCE,
+    )
+    assert result["issue_comment_count"] == result["no_issue_comment_count"] == 1
+    assert result["review_complete"] is result["merge_ok"] is True
+
+
+@pytest.mark.parametrize("updated", [None, "bad-date", "2026-05-31T08:45:22Z"])
+def test_summary_requires_a_valid_recent_timestamp(updated: str | None) -> None:
+    result = evaluate(
+        reviews=[],
+        file_comments=[],
+        issue_comments=[
+            {
+                "user": CODEX_USER,
+                "created_at": "2026-05-31T08:00:00Z",
+                "updated_at": updated,
+                "body": codex_summary_body(FULL_HEAD),
+            }
+        ],
+        reactions=[],
+        head_sha=FULL_HEAD,
+        since=SINCE,
+    )
+    assert not result["merge_ok"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        codex_summary_body(FULL_HEAD).replace("v1 ", "v2 "),
+        codex_summary_body(FULL_HEAD).split(" -->\n\n")[0],
+        codex_summary_body(FULL_HEAD).replace('{"code_review"', '{broken'),
+        codex_summary_body(FULL_HEAD).replace('"code_review"', '"other"'),
+        codex_summary_body(FULL_HEAD).replace('"has_any_findings": false,', ""),
+        codex_summary_body(FULL_HEAD).replace(
+            '"status":', '"status": "failed", "status":'
+        ),
+        codex_summary_body(FULL_HEAD) + codex_summary_body("b" * 40),
+        "引用\n" + codex_summary_body(FULL_HEAD),
+        "<!-- codex-pull-request-review-summary -->\n"
+        "<!-- codex-review-state:v1 [] -->\n" + NO_ISSUES_PREFIX,
+    ],
+)
+def test_invalid_or_ambiguous_summary_is_not_a_receipt(body: str) -> None:
+    result = evaluate(
+        reviews=[],
+        file_comments=[],
+        issue_comments=[{"user": CODEX_USER, "created_at": SINCE, "body": body}],
+        reactions=[],
+        head_sha=FULL_HEAD,
+        since=SINCE,
+    )
+    assert result["terminal_count"] == 0
     assert result["stop_reason"] == "no_response"
 
 

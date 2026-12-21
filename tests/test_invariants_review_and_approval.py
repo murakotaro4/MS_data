@@ -20,6 +20,8 @@ from ms_data.gh.auto_review_gate import (
     evaluate,
 )
 
+from auto_review_helpers import codex_summary_body
+
 _HEAD_SHA = "a" * 40
 _OLD_SHA = "b" * 40
 _SINCE = "2026-11-20T09:00:00Z"
@@ -30,6 +32,7 @@ _SHA = st.sampled_from([_HEAD_SHA, _OLD_SHA, "c" * 40])
 _TIMESTAMP = st.sampled_from(
     ["2026-11-20T08:00:00Z", _SINCE, "2026-11-20T10:00:00Z", ""]
 )
+_INVALID_FINDING_FLAG = st.sampled_from([True, None, 0, "false"])
 
 
 def _review_st():
@@ -64,12 +67,45 @@ def _issue_comment_st():
                 [
                     NO_ISSUES_PREFIX,
                     f"<!-- codex-review-receipt:v1 -->\n\n{NO_ISSUES_PREFIX}",
+                    codex_summary_body(_HEAD_SHA),
+                    codex_summary_body(_OLD_SHA),
                     f"{DISCONNECT_PREFIX} please reconnect",
                     "generic comment",
                 ]
             ),
         }
     )
+
+
+@given(
+    login=_ANY_LOGIN,
+    timestamp=_TIMESTAMP,
+    invalid=st.fixed_dictionaries(
+        {},
+        optional={
+            "commit_sha": st.sampled_from([_OLD_SHA, _HEAD_SHA[:10], ""]),
+            "status": st.sampled_from(["in_progress", "failed", None]),
+            "has_any_findings": _INVALID_FINDING_FLAG,
+            "has_unresolved_findings": _INVALID_FINDING_FLAG,
+        },
+    ),
+)
+def test_only_clean_current_codex_summary_can_pass_alone(
+    login: str, timestamp: str, invalid: dict[str, object]
+) -> None:
+    body = codex_summary_body(_HEAD_SHA, **invalid)
+    result = evaluate(
+        reviews=[],
+        file_comments=[],
+        issue_comments=[
+            {"user": {"login": login}, "created_at": timestamp, "body": body}
+        ],
+        reactions=[],
+        head_sha=_HEAD_SHA,
+        since=_SINCE,
+    )
+    clean = login in CODEX_LOGINS and timestamp >= _SINCE and not invalid
+    assert result["review_complete"] is result["merge_ok"] is clean
 
 
 def _reaction_st():

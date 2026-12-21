@@ -95,6 +95,9 @@ flowchart LR
 
 ### レビュー停止と翌朝の再開
 
+- Codex の完了サマリー（#460）: `daily improve merge` と `auto review merge`（再開を含む）は、Codex が投稿した `codex-pull-request-review-summary` の直後にある `codex-review-state:v1` の JSON を読む。`code_review` の `commit_sha` が現 HEAD の完全な SHA と一致し、`status` が `completed`、`has_any_findings` と `has_unresolved_findings` がともに `false` の場合だけ、サマリーを指摘なしの完了通知として数える。表示文・セキュリティレビュー欄・壊れた JSON では完了と判定しない。
+  - 同じサマリーを編集して結果を更新するため、サマリーには `updated_at`（省略時は作成時刻）、従来の受領コメントには作成時刻を使う。いずれも `resolve_review_since` で求めた基準時刻以降に限る。
+  - #459 の実コメントで、修正前の `codex_no_response` と修正後の完了判定を再現した。旧 HEAD・基準時刻前の結果は採用せず、現 HEAD の未解決指摘や CI 失敗時はマージしないことをテストで確認した。
 - 失敗時の挙動: findings / no_response / disconnected で停止した場合は自動マージせず PR を残し、`GMAIL_ADDRESS` 宛（本人のみ）に停止メールを送信して手動対応。
 - 翌朝レスキュー: `auto review merge` 内の `resume` ジョブが毎朝 09:00 JST（cron `0 0 * * *`）と `workflow_dispatch` で起動し、停止 PR を自動回収する（手動 `@codex review` 後のマージ回収を含む）。回収対象の停止理由は `codex_no_response` / `codex_disconnected` / `ci_approval_timeout`。`ci_approval_timeout`（CI 承認後の完了待ちだけで停止）は merge ステップが停止マーカーを投稿し、resume が最新 HEAD CI の成功を共通 merge 経路で再確認してからマージする。`review-and-merge` ジョブと同一 concurrency group（`msdata-auto-review-merge`）を共有。
 - 持ち越し指摘: GitHub は行が変わらない未解決レビューコメントの `commit_id` を新しい HEAD へ付け替える（`original_commit_id` は投稿時のまま）。旧 HEAD から持ち越された未解決指摘だけでは即停止せず、現 HEAD の Codex 結果を待つ。現 HEAD で終端シグナル（no-issue 受領コメント等）が出れば持ち越し指摘は無視し、出ないまま打ち切られた場合は従来どおり findings で停止する（`ms_data/gh/auto_review_gate.py`、PR #339 の 2026-10-20 停止が実例）。
@@ -161,7 +164,7 @@ Issue #328 / PR #329
   - 手動: ラベル `daily-improve-merge` の付与（`pull_request_target` の `labeled`）。停止時は理由を PR にコメントし、ラベルを外してジョブを失敗にする。ゲートを満たしたあとにラベルを付け直せば再判定する。
 - ゲート（`ms_data/gh/daily_improve_merge.py`、すべて満たしたときだけマージ）:
   - PR が open・非 Draft（手動起動ではラベル付き）、base が `main`、head が同一リポジトリの `claude/` 始まりのブランチ（`data/auto-update-*` は対象外）、作成者がリポジトリ所有者。
-  - 現在の HEAD に対して Codex の終端シグナル（指摘なし受領コメントまたは HEAD 宛てレビュー）があり、未解決の有効な指摘が 0 件（`auto_review_gate.evaluate` と同じ基準。since は `resolve_review_since`）。
+  - 現在の HEAD に対して Codex の終端シグナル（指摘なしの完了サマリー、指摘なし受領コメント、または HEAD 宛てレビュー）があり、未解決の有効な指摘が 0 件（[共通のレビュー判定](#レビュー停止と翌朝の再開)を参照）。
   - 同一 HEAD・ブランチの最新 pull_request `ci.yml` が completed/success（`ms_data/gh/pr_merge.py` の `merge_pull_request` による共通 merge 経路。`--match-head-commit` で HEAD を固定し、マージ後に head ブランチを削除）。
 - 停止時（手動起動）: API・マージ処理の例外（`error_<例外名>`）を含め、停止理由を PR にコメントし、ラベルを外してジョブを失敗にする。自動判定では、例外だけをジョブ失敗として残し、PR へのコメントはしない。
 - 影響範囲: `data/auto-update-*` の自動レビュー・マージ（`auto review merge`）には影響しない。`github.token` によるマージのため、main への push で `ci` は起動しない（PR 上の CI 成功をゲートにしている）。
