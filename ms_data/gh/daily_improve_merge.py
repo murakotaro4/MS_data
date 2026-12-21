@@ -1,18 +1,13 @@
-"""「毎日の改善」PR をラベル起動でゲート再確認のうえマージする。
-
-ルーティン（Claude）はマージ前ゲートを満たした PR にラベルを付けるだけにし、
-マージは Actions の ``github.token`` で行う。Codex 判定は auto review と同じ
-``evaluate`` 基準、CI 判定とマージは共通 merge 経路（``merge_pull_request``）を使う。
-"""
+"""改善 PR の自動・手動判定で、現 HEAD の Codex レビューと CI を確認してマージする。"""
 
 from __future__ import annotations
 
 import argparse
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from ms_data.gh import pr_payload
 from ms_data.gh.argtypes import ReviewDeps
@@ -21,35 +16,18 @@ from ms_data.gh.gh_json import login_of
 from ms_data.gh.outputs import append_step_summary, write_github_output
 from ms_data.gh.pr_merge import merge_pull_request
 
-MERGE_LABEL = "daily-improve-merge"
 HEAD_REF_PREFIX = "claude/"
 BASE_REF = "main"
 
 
-def _label_names(pull: dict[str, Any]) -> set[str]:
-    labels = pull.get("labels")
-    if not isinstance(labels, list):
-        return set()
-    return {
-        str(label.get("name"))
-        for label in labels
-        if isinstance(label, dict) and label.get("name")
-    }
-
-
-def eligibility_skip_reason(
-    pull: dict[str, Any], *, repo: str, require_label: bool = True
-) -> str:
-    """マージ対象の PR なら空文字、対象外なら停止理由を返す。
-
-    自動判定（``require_label=False``）ではラベルを要求しない。
-    """
+def eligibility_skip_reason(pull: dict[str, Any], *, repo: str) -> str:
+    """マージ対象の PR なら空文字、対象外なら停止理由を返す。"""
     if pull.get("state") != "open":
         return "not_open"
-    if pull.get("draft") is True:
+    if not isinstance(pull.get("draft"), bool):
+        return "pr_unavailable"
+    if pull["draft"]:
         return "draft"
-    if require_label and MERGE_LABEL not in _label_names(pull):
-        return "label_missing"
     if pr_payload.base_ref(pull) != BASE_REF:
         return "base_mismatch"
     if pr_payload.head_repo_full_name(pull) != repo:
@@ -72,11 +50,15 @@ def codex_skip_reason(metrics: dict[str, Any]) -> str:
     return ""
 
 
-def stop_comment_body(*, reason: str, head_sha: str, run_url: str) -> str:
+def stop_comment_body(
+    *, reason: str, head_sha: str, pr_number: str, run_url: str
+) -> str:
     lines = [
-        f"自動マージを停止しました（理由: `{reason}`、HEAD: `{head_sha or '-'}`）。",
+        f"自動マージを停止しました（理由: `{reason}`、HEAD: `{head_sha}`）。",
         "",
-        f"ゲートを満たしたあと、ラベル `{MERGE_LABEL}` を付け直すと再判定します。",
+        "条件を満たした後も自動でマージされない場合は、Actions の "
+        "`daily improve merge` → `Run workflow` で `main` を選び、"
+        f"`pr_number` に `{pr_number}` を指定して再判定してください。",
     ]
     if run_url:
         lines.extend(["", f"実行ログ: {run_url}"])
@@ -89,35 +71,33 @@ def _stop(
     client: Any,
     *,
     reason: str,
-    head_sha: str,
+    eligible_head_sha: str,
 ) -> int:
     print(f"Merge stopped: reason={reason}")
     write_github_output(args.github_output, {"merged": "false", "skip_reason": reason})
-    summary = ["### Daily improve merge stopped", f"- reason: {reason}"]
+    summary = [
+        "### Daily improve merge stopped",
+        f"- PR: #{args.pr_number}",
+        f"- reason: {reason}",
+    ]
     if args.auto:
         # 自動判定は Codex と CI の両シグナルで何度も起動するため、ゲート未達は
         # 静かに終えて次のシグナルを待つ。例外だけをジョブ失敗として残す。
         append_step_summary(summary, args.step_summary)
         return 1 if reason.startswith("error_") else 0
-    if reason not in {"not_open", "label_missing"}:
-        # コメント投稿とラベル削除は独立に試みる（投稿失敗でラベルが残ると再判定できない）。
+    if eligible_head_sha and reason != "not_open":
         try:
             client.post_issue_comment(
                 args.pr_number,
                 stop_comment_body(
-                    reason=reason, head_sha=head_sha, run_url=deps.run_url()
+                    reason=reason,
+                    head_sha=eligible_head_sha,
+                    pr_number=args.pr_number,
+                    run_url=deps.run_url(),
                 ),
             )
         except Exception as error:
             summary.append(f"- stop_comment: failed ({error})")
-        try:
-            client.api_json(
-                f"repos/{args.repo}/issues/{args.pr_number}/labels/"
-                f"{quote(MERGE_LABEL, safe='')}",
-                method="DELETE",
-            )
-        except Exception as error:
-            summary.append(f"- label_removal: failed ({error})")
     append_step_summary(summary, args.step_summary)
     return 1
 
@@ -127,10 +107,6 @@ def _gate_and_merge(
 ) -> tuple[str, str]:
     """ゲートを判定してマージし、(停止理由, merge commit SHA) を返す。"""
     head_sha = pr_payload.head_sha(pull)
-    reason = eligibility_skip_reason(pull, repo=args.repo, require_label=not args.auto)
-    if reason:
-        return reason, ""
-
     since = resolve_review_since(
         client=client,
         pr_number=args.pr_number,
@@ -167,20 +143,24 @@ def _gate_and_merge(
 
 def cmd_merge(args: argparse.Namespace, deps: ReviewDeps) -> int:
     client = deps.client(args.repo)
-    head_sha = ""
+    eligible_head_sha = ""
+    merge_commit_sha = ""
     try:
         pull = client.api_json(f"repos/{args.repo}/pulls/{args.pr_number}")
-        if not isinstance(pull, dict):
-            reason, merge_commit_sha = "pr_unavailable", ""
+        if not isinstance(pull, dict) or str(pull.get("number")) != args.pr_number:
+            reason = "pr_unavailable"
         else:
-            head_sha = pr_payload.head_sha(pull)
-            reason, merge_commit_sha = _gate_and_merge(args, deps, client, pull)
+            reason = eligibility_skip_reason(pull, repo=args.repo)
+            if not reason:
+                eligible_head_sha = pr_payload.head_sha(pull)
+                reason, merge_commit_sha = _gate_and_merge(args, deps, client, pull)
     except Exception as error:
-        # API・マージの例外でも停止コメントとラベル削除へ進め、付け直しで再判定できるようにする。
         print(f"Gate or merge error: {error!r}")
-        reason, merge_commit_sha = f"error_{type(error).__name__}", ""
+        reason = f"error_{type(error).__name__}"
     if reason:
-        return _stop(args, deps, client, reason=reason, head_sha=head_sha)
+        return _stop(
+            args, deps, client, reason=reason, eligible_head_sha=eligible_head_sha
+        )
 
     write_github_output(
         args.github_output,
@@ -193,7 +173,8 @@ def cmd_merge(args: argparse.Namespace, deps: ReviewDeps) -> int:
     append_step_summary(
         [
             "### Daily improve merge",
-            f"- merged: `{head_sha}` -> `{merge_commit_sha}`",
+            f"- PR: #{args.pr_number}",
+            f"- merged: `{eligible_head_sha}` -> `{merge_commit_sha}`",
         ],
         args.step_summary,
     )
@@ -211,7 +192,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--auto",
         action="store_true",
-        help="Codex / CI 完了で起動する自動判定（ラベル不要、ゲート未達は成功終了）",
+        help="Codex / CI 完了で起動する自動判定（ゲート未達は成功終了）",
     )
     return parser
 
@@ -224,8 +205,8 @@ def main(
     args = build_parser().parse_args(argv)
     if not args.repo or "/" not in args.repo:
         raise SystemExit("--repo (owner/name) is required")
-    if not str(args.pr_number).isdigit():
-        raise SystemExit(f"invalid --pr-number: {args.pr_number}")
+    if not re.fullmatch(r"[1-9][0-9]*", args.pr_number):
+        raise SystemExit("--pr-number は先頭に 0 のない半角の正整数で指定してください")
     return cmd_merge(args, deps_factory())
 
 

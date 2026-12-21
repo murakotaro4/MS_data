@@ -58,6 +58,7 @@
 
 - `data update` は毎日 18:00 JST。第1日曜は全量、それ以外の日曜は再検証。`dry_run=true` でも取得・監査・artifact 作成は実行し、PR 作成・通知は行わない。手動のデータ変更は `reports/msdata_update_template.md` に従う。
 - `data/auto-update-*` は `auto review merge`、同一リポジトリの `claude/*` 改善 PR は `daily improve merge` が担当する。レビュー済み SHA と現 HEAD が一致し、未解決の有効な指摘がなく、同一 HEAD・ブランチの最新 `pull_request` の `ci.yml` が成功した場合だけマージする。不明なら停止する。
+- 改善 PR の手動再判定は [`daily improve merge` の手順](docs/automation_overview.md#毎日の改善-pr-のマージdaily-improve-merge)に従い、`main` の `workflow_dispatch` で `pr_number` を指定する。自動判定と同じ条件でマージする。ラベルは使わない。
 - 停止時は [復旧手順](docs/automation_overview.md#自動マージ停止時の切り分けと復旧) を参照する。再実行後の成功で初回の失敗を上書きせず、失敗時の attempt で判断する。自動更新の翌朝回収は 09:00 JST。
 - `GMAIL_ADDRESS`、`GMAIL_APP_PASSWORD`、`GMAIL_TO`、`CODEX_TRIGGER_PAT` は GitHub Secrets 限定。`vars.` やログへ出さない。自動レビュー停止通知は `GMAIL_ADDRESS` の本人だけに送る。
 

@@ -10,7 +10,7 @@
 | 主体 | 担当範囲 | 備考 |
 |---|---|---|
 | **GitHub Actions**（全 8 ワークフロー） | 日次データ取得・検証・PR 作成・CI 実行・自動マージ・Release 保存・メール通知・障害監視・定期整理 | すべてのマージは `github.token` で実行 |
-| **Claude Code 定期ルーティン** | 改善 PR（`claude/*`）の作成と Codex 指摘への修正対応 | マージ・ラベル付与は行わない（Actions 側へ委譲） |
+| **Claude Code 定期ルーティン** | 改善 PR（`claude/*`）の作成と Codex 指摘への修正対応 | マージと手動再判定は行わない |
 | **GitHub Codex**（`chatgpt-codex-connector[bot]`） | PR の自動コードレビュー／取得元抜粋の照合 | スケジューラーやマージは担当しない |
 
 ---
@@ -38,6 +38,7 @@ flowchart LR
 flowchart LR
     A["Claude 定期ルーティン<br/>PR 作成・指摘修正"] --> B["ci.yml + GitHub Codex<br/>並行チェック"]
     B -->|コメント作成/編集 または CI 完了| C["daily_improve_merge.yml"]
+    E["手動再判定<br/>main で PR 番号を指定"] --> C
     C -->|CI 成功 & 指摘 0 件| D["自動マージ"]
 ```
 
@@ -51,7 +52,7 @@ flowchart LR
 | **ci** | `.github/workflows/ci.yml` | `push(main)` / `pull_request` | lint・テスト・カバレッジ・スキーマ/契約検証・actionlint |
 | **auto review merge** | `.github/workflows/auto_review_merge.yml` | `data update` 完了後（`review-and-merge`）、毎日 09:00 / 手動（`resume`） | データ更新 PR の Codex レビュー待ち・CI 自動承認・自動マージ・翌朝回収 |
 | **post merge notify** | `.github/workflows/post_merge_notify.yml` | PR `closed`（マージ時）、手動 | Release アセット作成・更新反映メール送信 |
-| **daily improve merge** | `.github/workflows/daily_improve_merge.yml` | Codex コメント作成/編集、`ci` 完了、手動ラベル | `claude/*` 改善 PR のゲート判定・自動マージ |
+| **daily improve merge** | `.github/workflows/daily_improve_merge.yml` | Codex コメント作成/編集、`ci` 完了、PR 番号を指定した手動実行 | `claude/*` 改善 PR のゲート判定・自動マージ |
 | **cleanup auto update prs** | `.github/workflows/cleanup_auto_update_prs.yml` | 毎日 20:30、手動 | 期限超過の未マージ自動更新 PR を close・ブランチ削除 |
 | **reports prune** | `.github/workflows/reports_prune.yml` | 毎月 1 日 18:00、手動 | 期限切れレポート削除 PR の作成（手動マージ対象） |
 | **notify failure** | `.github/workflows/notify_failure.yml` | 主要 5 ワークフローの失敗完了時 | 失敗メール通知・`pipeline-failure` Issue 起票 |
@@ -156,15 +157,17 @@ Issue #328 / PR #329
 - 仕様確認先: [GITHUB_TOKEN](https://docs.github.com/en/actions/concepts/security/github_token)、[Bot-created pull requests can run workflows if approved](https://github.blog/changelog/2026-06-11-bot-created-pull-requests-can-run-workflows-if-approved/)。実際の状態は毎回 GitHub の最新情報を確認する。
 
 ### 毎日の改善 PR のマージ（daily improve merge）
+
 - 背景: Claude の定期ルーティン「毎日の改善」は、Codex 指摘なし・CI 成功を確認したあと自分で `PUT .../pulls/{n}/merge` を実行していた。実行環境（Claude Code の auto mode）の安全分類器は、人間が承認していない PR のマージを「Merge Without Review」として拒否することがあり、2026-10-25 の PR #368 はゲートを満たしたまま手動マージ待ちで止まった。
 - 2026-11-04: ルーティンによるラベル付与も、同じ安全分類器に拒否された（PR #386）。マージにつながる操作をルーティンにさせる限り止まり得るため、本人の方針（2026-11-05「人のレビューがなくてもマージする」）に従い、ルーティンは PR 作成と Codex 指摘対応までを行い、マージ判断は Actions 側で自動的に行う。
-- 方針: マージは `daily improve merge`（`.github/workflows/daily_improve_merge.yml`）がゲートを確認してから `github.token` で行う。ルーティンはマージもラベル付与もしない。
-- 起動（いずれも main 側のワークフローとコードで動き、PR 側のコードは実行しない）:
+- 方針: マージは `daily improve merge`（`.github/workflows/daily_improve_merge.yml`）がゲートを確認してから `github.token` で行う。ルーティンはマージも手動再判定も行わない。
+- 手動起動の変更（#462）: [実行 #371](https://github.com/murakotaro4/MS_data/actions/runs/50711104866) では、[公開リポジトリの既定ポリシー](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target) により `pull_request_target` がジョブ開始前に拒否された。ポリシーは維持し、手動起動を `workflow_dispatch` に移した。`daily-improve-merge` ラベルの付け外しでは起動しない。
+- 起動（いずれも `main` のコードで動き、PR 側のコードは実行しない）:
   - 自動判定: Codex（`chatgpt-codex-connector[bot]`）が PR にコメントを投稿・編集したとき（`issue_comment` の created / edited。Codex はレビュー完了時にサマリーコメントを編集するため、レビュー提出だけで終わった場合もここで拾う。PR 側の workflow で動く `pull_request_review` は使わない）と、`claude/` ブランチの pull_request `ci` が成功したとき（`workflow_run`）。Codex と CI のどちらが後に終わっても、その時点でゲートを判定する。ゲート未達（CI 未完了・Codex 未応答・指摘あり等）は何もせず成功終了し、次のシグナルを待つ。
-  - 手動: ラベル `daily-improve-merge` の付与（`pull_request_target` の `labeled`）。停止時は理由を PR にコメントし、ラベルを外してジョブを失敗にする。ゲートを満たしたあとにラベルを付け直せば再判定する。
+  - 手動: GitHub の **Actions → daily improve merge → Run workflow** でブランチに `main` を選び、`pr_number` に対象の PR 番号だけを入力する（半角数字、先頭のゼロや `#` は付けない）。**条件をすべて満たすと、そのままマージされる。** 実行元はチェックアウト前に `refs/heads/main` と完全一致することを確認し、自動・手動を通じて同じ PR の処理を同時に走らせない。
 - ゲート（`ms_data/gh/daily_improve_merge.py`、すべて満たしたときだけマージ）:
-  - PR が open・非 Draft（手動起動ではラベル付き）、base が `main`、head が同一リポジトリの `claude/` 始まりのブランチ（`data/auto-update-*` は対象外）、作成者がリポジトリ所有者。
+  - 指定番号の PR が open・非 Draft、base が `main`、head が同一リポジトリの `claude/` 始まりのブランチ（`data/auto-update-*` は対象外）、作成者がリポジトリ所有者。
   - 現在の HEAD に対して Codex の終端シグナル（指摘なしの完了サマリー、指摘なし受領コメント、または HEAD 宛てレビュー）があり、未解決の有効な指摘が 0 件（[共通のレビュー判定](#レビュー停止と翌朝の再開)を参照）。
   - 同一 HEAD・ブランチの最新 pull_request `ci.yml` が completed/success（`ms_data/gh/pr_merge.py` の `merge_pull_request` による共通 merge 経路。`--match-head-commit` で HEAD を固定し、マージ後に head ブランチを削除）。
-- 停止時（手動起動）: API・マージ処理の例外（`error_<例外名>`）を含め、停止理由を PR にコメントし、ラベルを外してジョブを失敗にする。自動判定では、例外だけをジョブ失敗として残し、PR へのコメントはしない。
+- 手動で停止した場合はジョブのログと Step Summary を確認する。番号の形式が不正なら API を呼ばない。対象の改善 PR と確認できない場合は書き込まない。対象を確認した後のレビュー・CI 未達や例外ではジョブを失敗にし、PR に理由と再判定方法をコメントする。すでに閉じた PR にはコメントしない。自動判定では例外だけをジョブ失敗とし、PR へのコメントはしない。
 - 影響範囲: `data/auto-update-*` の自動レビュー・マージ（`auto review merge`）には影響しない。`github.token` によるマージのため、main への push で `ci` は起動しない（PR 上の CI 成功をゲートにしている）。
