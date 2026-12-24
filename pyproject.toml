@@ -33,6 +33,7 @@ target-version = "py311"
 
 [tool.ruff.lint]
 # UP006/UP007/UP035/UP045: typing.Dict/Optional 等の旧式表記を dict / X | None へ統一
+# ANN001-003/ANN201-206: ms_data/ の関数引数・戻り値に型ヒント必須を強制（JSON/DOM 向けの Any は許容）
 select = [
   "E",
   "F",
@@ -47,6 +48,14 @@ select = [
   "UP007",
   "UP035",
   "UP045",
+  "ANN001",
+  "ANN002",
+  "ANN003",
+  "ANN201",
+  "ANN202",
+  "ANN204",
+  "ANN205",
+  "ANN206",
 ]
 ignore = ["E402", "E501"]
 
@@ -58,6 +67,8 @@ known-local-folder = ["auto_review_helpers", "helpers", "workflow_contract"]
 # CLI と後方互換 API を提供する facade の意図的な re-export。
 "ms_data/gh/auto_review_merge.py" = ["F401"]
 "ms_data/scraping/scrape_msdata.py" = ["F401"]
+# テスト関数は pytest フィクスチャ引数の型注釈を省略する慣例があるため除外。
+"tests/**/*.py" = ["ANN"]
 
 [tool.pytest.ini_options]
 addopts = "-q"

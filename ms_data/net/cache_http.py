@@ -23,7 +23,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 from bs4 import BeautifulSoup, Comment
@@ -482,7 +482,7 @@ def _extract_semantic_text(html: str) -> str:
         c.extract()
 
     # 2) コメント/掲示板ブロックの除去（見出し以降など）
-    def decompose_if_noise(tag, *, text_markers: bool = False) -> None:
+    def decompose_if_noise(tag: Any, *, text_markers: bool = False) -> None:
         if tag is None or not hasattr(tag, "get_text") or not hasattr(tag, "get"):
             return
         # 親ノイズの分解で破棄された子Tagが走査リストに残ることがある。
