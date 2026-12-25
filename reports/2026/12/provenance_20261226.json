@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-25T16:13:43Z",
+  "report_date": "20261226",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "e0eedf003f87678754a7ae2592eef7c9a81d0736"
+  },
+  "github": {
+    "run_id": "51812608084",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "ed705c1958120322745bbb53b2e002f2f74472ea6c301fd23b161d58086fb144",
+      "size_bytes": 150030,
+      "record_count": 609
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "2eb8540b4820c5190c7fd0f0ae448fc9bf0f9f224383f76acdb2dd7cb17dc8c6",
+      "size_bytes": 14188,
+      "record_count": 12
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "5e7245ce225aced1a4ab89abfb529d8c912007f2aed0fbf818630e4f2b898987",
+      "size_bytes": 18534,
+      "record_count": 12
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "de1c2bf3520ee0664124e09b51d52d803a14f5ac4dd703481960bcc1ff93600f",
+      "file_count": 20,
+      "size_bytes": 3809209
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "c5a084c71a4b9190d908efb8998e87fdbf859ea32ce535da336253c9fd46864d",
+      "size_bytes": 2707141,
+      "record_count": 1750
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261226.md",
+      "sha256": "02471c30208048d5fa9623a56ee8b98f2df1b705a8f5b041a3bae192cd900ff6",
+      "size_bytes": 1794
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261226-run-51812608084",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261226-run-51812608084",
+    "asset_name": "raw_snapshot_20261226_run51812608084.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261226-run-51812608084"
+  }
+}

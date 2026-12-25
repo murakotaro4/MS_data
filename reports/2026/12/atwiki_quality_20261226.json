@@ -1,0 +1,98 @@
+{
+  "schema_version": "1",
+  "report_date": "20261226",
+  "source_run_id": "51812608084",
+  "index": {
+    "total_count": 609,
+    "candidate_count": 8,
+    "full_update": false,
+    "mode": "fast",
+    "fast_path": true,
+    "fallback_reason": "none",
+    "age_coverage": 1.0,
+    "reason_counts": {
+      "recent_update": 8,
+      "new_name": 1
+    },
+    "min_age_coverage": 0.95
+  },
+  "fetch": {
+    "totals": {
+      "network_requests": 11,
+      "status_200": 9,
+      "status_304": 0,
+      "failures": 3,
+      "body_bytes": 3451187,
+      "cache_hits": 0,
+      "browser_rendering_pages": 1,
+      "browser_rendering_ms": 3838,
+      "browser_rendering_budget_skips": 0,
+      "duration_seconds": 45.392
+    },
+    "phases": {
+      "index": {
+        "network_requests": 3,
+        "status_200": 1,
+        "status_304": 0,
+        "failures": 3,
+        "body_bytes": 942689,
+        "cache_hits": 0,
+        "browser_rendering_pages": 1,
+        "browser_rendering_ms": 3838,
+        "browser_rendering_budget_skips": 0,
+        "started_at": "2026-12-25T16:12:48.789489Z",
+        "duration_seconds": 36.784
+      },
+      "details": {
+        "network_requests": 8,
+        "status_200": 8,
+        "status_304": 0,
+        "failures": 0,
+        "body_bytes": 2508498,
+        "cache_hits": 0,
+        "started_at": "2026-12-25T16:13:26.126832Z",
+        "duration_seconds": 8.608
+      }
+    }
+  },
+  "detail_fetch": {
+    "attempted_url_count": 8,
+    "successful_url_count": 8,
+    "failed_url_count": 0,
+    "parse_exception_count": 0,
+    "repeated_parse_failures": [
+      "Gファイター"
+    ],
+    "http_status_counts": {
+      "200": 8
+    },
+    "conditional_cache_hit_count": 0,
+    "cache_utilization": 0.0,
+    "state_entry_count": 609
+  },
+  "details": {
+    "json_records": 12,
+    "jsonl_records": 12
+  },
+  "msdata_diff": {
+    "old_count": 1750,
+    "new_count": 1750,
+    "added": 0,
+    "removed": 0,
+    "changed": 4
+  },
+  "official_overrides": {
+    "remove_due_count": 0,
+    "evidence_counts": {},
+    "missing_evidence_count": 0
+  },
+  "warnings": [
+    {
+      "id": "repeated_parse_failure",
+      "severity": "warning",
+      "message": "詳細ページを取得後、2回以上続けて解析に失敗した機体があります。",
+      "observed": 1,
+      "threshold": 0
+    }
+  ]
+}
