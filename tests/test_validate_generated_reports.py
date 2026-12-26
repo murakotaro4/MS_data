@@ -180,7 +180,9 @@ def test_validate_reports_reports_invalid_json(tmp_path: Path):
 def test_validate_reports_rejects_incomplete_source_reports(tmp_path: Path):
     reports = tmp_path / "reports"
     reports.mkdir()
-    (reports / "source_excerpt_20260531.md").write_text("# 取得元抜粋\n", encoding="utf-8")
+    (reports / "source_excerpt_20260531.md").write_text(
+        "# 取得元抜粋\n", encoding="utf-8"
+    )
     (reports / "source_slot_audit_20260531.md").write_text(
         "# 取得元スロット監査\n", encoding="utf-8"
     )

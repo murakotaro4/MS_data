@@ -110,12 +110,7 @@ def to_int(text: str) -> int | None:
         return None
     # 全角記号・カンマや単位を除去してから整数を探す
     t = normalize_symbol_text(text)
-    t = (
-        t.replace(",", "")
-        .replace("％", "%")
-        .replace("秒", "")
-        .replace("\xa0", " ")
-    )
+    t = t.replace(",", "").replace("％", "%").replace("秒", "").replace("\xa0", " ")
     m = re.search(r"-?\d+", t)
     return int(m.group(0)) if m else None
 

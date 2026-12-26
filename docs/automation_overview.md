@@ -63,6 +63,7 @@ flowchart LR
 
 `uv run python -m ms_data.tasks ci` で以下を一括検証します。
 
+- **フォーマット・リンタ検証**: `format-check`（`black --check .`）・`lint`（`ruff check .`）
 - **スキーマ・契約検証**: `msData.json`（厳格検証）、`data/custom_parts.json`、`data/weapons.json`、`official_overrides`、レポート契約、スナップショット復元検証
 - **不変条件（プロパティベース）テスト（`Hypothesis`）**:
   - `tests/test_invariants_text_and_names.py`: MS 名・記号正規化の冪等性・可逆性・否定優先
@@ -138,6 +139,7 @@ flowchart LR
 ### CI と共通アクション
 
 - ci の changes ジョブ: PR がデータ・レポート・md のみの変更なら checks（ubuntu/windows マトリクス）をスキップ。`tests/` 配下と削除は `code=true`。changes ジョブ自身が report-contract / msData / generated-reports の軽量検証を実施。actionlint は checks ジョブ（ubuntu）で実行。
+- フォーマット検証（`format-check`）: `black` フォーマット崩れの再発防止を目的に、`ci` ターゲット（`checks` ジョブ、`code=true` の PR と `main` push で実行）で `uv run python -m ms_data.tasks format-check`（`black --check .`）を検証する。データ・レポート・md のみの自動更新 PR には影響しない。失敗時は `uv run python -m ms_data.tasks format`（または `uv run black .`）で整形する（既存未整形 8 ファイルの検出・整形と `ci` 通過を `tests/test_tasks_scrape_argv.py` とあわせて確認済み）。
 - `.github/actions/resolve-codex-pat`: `CODEX_TRIGGER_PAT` のログイン解決（`pat_available` / `pat_login` を出力、失敗時は警告のみで bot 名義へフォールバック）。`auto review merge` の `review-and-merge` / `resume` ジョブで共用。
 - `.github/actions/setup-uv-env`: Python 3.11 + uv + `uv sync --dev` の composite action。`ci` / `data update` / `auto review merge` / `post merge notify` / `reports prune` で共用（Python バージョン変更はここが主変更点）。`notify failure` と `cleanup auto update prs` は uv 不要のため未使用。
 - CI runner: Windows は `windows-2025-vs2026` を明示使用。`windows-latest` へ戻す場合は GitHub の runner image 移行状況を確認。
