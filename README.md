@@ -20,6 +20,8 @@ https://raw.githubusercontent.com/murakotaro4/MS_data/main/msData.json
 
 フィールド詳細は [docs/msdata_reference.md](docs/msdata_reference.md)、機械検証は [schema/msData.schema.json](schema/msData.schema.json)。`data/skills*.json` は 2026-08 に廃止しました。過去データは git 履歴を参照してください。
 
+通常時の移動速度は、地上では `スピード`、宇宙では任意項目 `スピード_宇宙_通常時` があればその値、なければ `スピード` を使ってください。旧スキーマは新しい項目を拒否するため、厳密に検証する場合はデータとスキーマを同じコミットから取得してください。
+
 兵装名の一覧（主兵装・副兵装。`msData.json` とは別ファイル）:
 
 ```text

@@ -16,6 +16,7 @@
       "コスト": { "type": "integer", "minimum": 0, "maximum": 2000 },
       "HP": { "type": "integer", "minimum": 0 },
       "スピード": { "type": "integer", "minimum": 0 },
+      "スピード_宇宙_通常時": { "type": "integer", "minimum": 0 },
       "スピード_変形時": { "type": "integer", "minimum": 0 },
       "スラスター": { "type": "integer", "minimum": 0 },
       "高速移動": { "type": "integer", "minimum": 0 },

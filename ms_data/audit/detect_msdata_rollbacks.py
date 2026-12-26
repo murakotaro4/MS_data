@@ -16,6 +16,7 @@ from ms_data.reporting.rendering import value_text as _value_text
 NUMERIC_GUARD_FIELDS = {
     "HP",
     "スピード",
+    "スピード_宇宙_通常時",
     "高速移動",
     "スラスター",
     "射撃補正",
