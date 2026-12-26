@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import re
 from pathlib import Path
 from types import ModuleType
@@ -16,15 +17,21 @@ from ms_data.audit import (
 )
 from ms_data.core import paths
 from ms_data.net.cache_http import CacheConfig
-from ms_data.pipeline import generate_provenance, update_msdata
-from ms_data.reporting import build_atwiki_quality_report, prune_reports
+from ms_data.pipeline import generate_provenance, update_msdata, update_weapons
+from ms_data.reporting import (
+    build_atwiki_quality_report,
+    build_source_excerpt,
+    prune_reports,
+)
+from ms_data.scraping import custom_parts, scrape_msdata
 from ms_data.scraping import defaults as scrape_defaults
-from ms_data.scraping import scrape_msdata
 from ms_data.validation import (
+    validate_custom_parts,
     validate_generated_reports,
     validate_msdata,
     validate_official_overrides_schema,
     validate_report_contract,
+    validate_weapons,
 )
 
 
@@ -51,6 +58,8 @@ PATH_DEFAULTS = (
         paths.FIELD_COMPLETENESS_ALLOWLIST,
         tasks.DEFAULT_FIELD_COMPLETENESS_ALLOWLIST,
     ),
+    (paths.WEAPONS_JSON, tasks.DEFAULT_WEAPONS),
+    (paths.WEAPONS_SCHEMA, tasks.DEFAULT_WEAPONS_SCHEMA),
 )
 
 
@@ -218,6 +227,41 @@ def _capture_main_args(
                 "current": paths.MSDATA,
             },
         ),
+        (
+            update_weapons,
+            [],
+            {
+                "index": paths.INDEX_JSON,
+                "html_dir": paths.HTML_CACHE_DIR,
+                "weapons": paths.WEAPONS_JSON,
+                "msdata": paths.MSDATA,
+            },
+        ),
+        (
+            validate_weapons,
+            [],
+            {
+                "weapons": paths.WEAPONS_JSON,
+                "schema": paths.WEAPONS_SCHEMA,
+            },
+        ),
+        (
+            validate_custom_parts,
+            [],
+            {
+                "path": paths.CUSTOM_PARTS,
+                "schema": paths.CUSTOM_PARTS_SCHEMA,
+            },
+        ),
+        (
+            build_source_excerpt,
+            ["--report-date", "20261224", "--out", "out.md"],
+            {
+                "old": paths.MSDATA_BEFORE,
+                "new": paths.MSDATA,
+                "html_dir": paths.HTML_CACHE_DIR,
+            },
+        ),
     ),
 )
 def test_main_argparse_path_defaults(
@@ -300,25 +344,146 @@ def test_index_url_and_ttl_are_single_sourced() -> None:
     assert scrape_msdata.build_parser().parse_args(["index"]).url == tasks.INDEX_URL
 
 
-_LITERAL_PATH_DEFAULT = re.compile(
-    r"""default=(?:Path\()?["'](?:cache/|reports(?:/|["'])|msData|schema/|data/|reports_manifest)"""
+def test_custom_parts_argparse_defaults_match_ssot() -> None:
+    args = custom_parts.build_parser().parse_args([])
+    assert _as_posix(args.out) == paths.CUSTOM_PARTS.as_posix()
+    assert args.ttl == scrape_defaults.DEFAULT_TTL
+
+
+_REPO_PATH_LITERAL = re.compile(
+    r"^(?:cache/|reports(?:/|$)|msData(?:\.before)?\.json$|schema/|"
+    r"data/(?!auto-update-)|reports_manifest\.json$)"
 )
 
 
-def test_no_literal_repository_path_defaults_outside_core_paths() -> None:
-    """パス既定の直書き再発防止: ms_data/ 配下の argparse default を走査する。"""
+def _extract_repo_path_literal(node: ast.AST | None) -> str | None:
+    """Path(...) や .as_posix() で包まれた文字列を含め、既定パス直書きを抽出する。"""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value if _REPO_PATH_LITERAL.match(node.value) else None
+    if isinstance(node, ast.Call):
+        func = node.func
+        if (
+            isinstance(func, ast.Attribute)
+            and func.attr == "as_posix"
+            and not node.args
+        ):
+            return _extract_repo_path_literal(func.value)
+        if (
+            (isinstance(func, ast.Name) and func.id == "Path")
+            or (isinstance(func, ast.Attribute) and func.attr == "Path")
+        ) and len(node.args) == 1:
+            return _extract_repo_path_literal(node.args[0])
+    return None
 
+
+def find_literal_repo_path_defaults(source: str, filename: str) -> list[str]:
+    """ms_data/ 配下の既定パス直書き（default= / getattr / .get / or / 引数既定 / DEFAULT_*）を AST で検出する。"""
+    tree = ast.parse(source, filename=filename)
+    offenders: list[str] = []
+
+    def check(expr: ast.AST | None) -> None:
+        if literal := _extract_repo_path_literal(expr):
+            offenders.append(
+                f"{filename}:{getattr(expr, 'lineno', 0)}: パス既定値 {literal!r} "
+                "を直書きせず ms_data.core.paths の定数を参照してください"
+            )
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            for kw in node.keywords:
+                if kw.arg == "default":
+                    check(kw.value)
+            if (
+                isinstance(node.func, ast.Name)
+                and node.func.id == "getattr"
+                and len(node.args) >= 3
+            ):
+                check(node.args[2])
+            elif (
+                isinstance(node.func, ast.Attribute)
+                and node.func.attr == "get"
+                and len(node.args) >= 2
+            ):
+                check(node.args[1])
+        elif isinstance(node, ast.BoolOp) and isinstance(node.op, ast.Or):
+            for fallback in node.values[1:]:
+                check(fallback)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            for default_expr in (*node.args.defaults, *node.args.kw_defaults):
+                check(default_expr)
+        elif (
+            isinstance(node, ast.Assign)
+            and any(
+                isinstance(target, ast.Name) and target.id.startswith("DEFAULT_")
+                for target in node.targets
+            )
+        ) or (
+            isinstance(node, ast.AnnAssign)
+            and isinstance(node.target, ast.Name)
+            and node.target.id.startswith("DEFAULT_")
+        ):
+            check(node.value)
+
+    return offenders
+
+
+def test_no_literal_repository_path_defaults_outside_core_paths() -> None:
+    """パス既定の直書き再発防止: ms_data/ 配下の既定値・フォールバックを AST 走査する。"""
     package_root = Path(tasks.__file__).resolve().parent
     offenders: list[str] = []
-    for source in package_root.rglob("*.py"):
+    for source in sorted(package_root.rglob("*.py")):
         if source.name == "paths.py":
             continue
-        for lineno, line in enumerate(
-            source.read_text(encoding="utf-8").splitlines(), start=1
-        ):
-            if _LITERAL_PATH_DEFAULT.search(line):
-                offenders.append(f"{source.relative_to(package_root)}:{lineno}")
-    assert offenders == []
+        rel = source.relative_to(package_root).as_posix()
+        offenders.extend(
+            find_literal_repo_path_defaults(source.read_text(encoding="utf-8"), rel)
+        )
+    assert offenders == [], "\n".join(offenders)
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        ('ap.add_argument("--out", default="cache/index.json")', "cache/index.json"),
+        (
+            'ap.add_argument(\n    "--weapons",\n    default=Path("data/weapons.json"),\n)',
+            "data/weapons.json",
+        ),
+        (
+            'getattr(args, "detail_fetch_state_out", "cache/detail_fetch_state.json")',
+            "cache/detail_fetch_state.json",
+        ),
+        (
+            'getattr(args, "detail_fetch_state", "") or "cache/detail_fetch_state.json"',
+            "cache/detail_fetch_state.json",
+        ),
+        ('manifest["naming"].get("reports_root", "reports")', "reports"),
+        ('def load(path: str = "msData.json") -> None:\n    pass\n', "msData.json"),
+        ('DEFAULT_OUT = "data/custom_parts.json"', "data/custom_parts.json"),
+    ],
+)
+def test_literal_path_default_checker_detects_fallbacks(
+    code: str, expected: str
+) -> None:
+    violations = find_literal_repo_path_defaults(code, "sample.py")
+    assert len(violations) == 1
+    assert expected in violations[0]
+    assert "ms_data.core.paths" in violations[0]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        'ap.add_argument("--out", default=paths.INDEX_JSON.as_posix())',
+        'getattr(args, "detail_fetch_state_out", paths.DETAIL_FETCH_STATE_JSON)',
+        'getattr(args, "detail_fetch_state", "") or paths.DETAIL_FETCH_STATE_JSON',
+        'raise RuntimeError("cache/html がディレクトリではありません")',
+        'head_ref.startswith("data/auto-update-")',
+        'f.get("filename") == "msData.json"',
+    ],
+)
+def test_literal_path_default_checker_allows_ssot_and_non_defaults(code: str) -> None:
+    assert find_literal_repo_path_defaults(code, "sample.py") == []
 
 
 def test_tasks_rate_default_remains_two_requests_per_second() -> None:

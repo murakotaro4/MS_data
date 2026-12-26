@@ -44,7 +44,7 @@ def _matches_any(path: str, patterns: list[str]) -> bool:
 
 
 def _reports_root(manifest: dict[str, Any]) -> str:
-    return manifest["naming"].get("reports_root", "reports")
+    return manifest["naming"].get("reports_root", paths.REPORTS_DIR.as_posix())
 
 
 def _normalize_path(path: str) -> PurePosixPath:
