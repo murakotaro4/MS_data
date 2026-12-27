@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-27T15:56:01Z",
+  "report_date": "20261228",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "5eec2c2fc5a6aeff26d04e3ea42ee92f6326e6e4"
+  },
+  "github": {
+    "run_id": "52132861964",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "5165b9bddd3d31df50b5dbfc0f0f3b900f884a5da5503c71dac7d625300b48f6",
+      "size_bytes": 149988,
+      "record_count": 609
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "75ca1166fcb904631267d995240072f8f732d89b7727d655e943a0ee25f61150",
+      "size_bytes": 60649,
+      "record_count": 51
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "55e806f35585b9cd7927be5bdd95969704dc6381a960af5dbe8ae0d8f6f4ebc1",
+      "size_bytes": 79242,
+      "record_count": 51
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "1f0edfb256daef8ca3d4f0cf470f2cbcf3fd77995988d3e88692f8690747e8dd",
+      "file_count": 46,
+      "size_bytes": 8185549
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "0bf467fd66b86a9516cb88e9fad4979d0f896d501e267ab60549820e2d64d005",
+      "size_bytes": 2711790,
+      "record_count": 1753
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261228.md",
+      "sha256": "f293830db409e9890cce535cd2451973de89f08f2109e8a1d0e4f48996292826",
+      "size_bytes": 2624
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261228-run-52132861964",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261228-run-52132861964",
+    "asset_name": "raw_snapshot_20261228_run52132861964.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261228-run-52132861964"
+  }
+}
