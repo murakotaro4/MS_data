@@ -10,6 +10,7 @@ from string import Template
 from urllib.parse import urlsplit
 
 from ms_data.reporting.update_mail_audit import MailCard
+from ms_data.reporting.update_mail_fetch import format_mail_line
 from ms_data.reporting.update_mail_markdown import (
     ENHANCEMENT_HEADERS,
     _cells,
@@ -18,7 +19,6 @@ from ms_data.reporting.update_mail_markdown import (
 from ms_data.reporting.update_mail_model import (
     DETAIL_LABELS,
     MailView,
-    _mail_line,
     build_mail_view,
     change_statement,
 )
@@ -135,7 +135,7 @@ def _blocks(lines: list[str]) -> str:
                 )
             continue
         if line:
-            parts.append(f'<p class="note">{_text(_mail_line(line))}</p>')
+            parts.append(f'<p class="note">{_text(format_mail_line(line))}</p>')
         index += 1
     return "".join(parts)
 
