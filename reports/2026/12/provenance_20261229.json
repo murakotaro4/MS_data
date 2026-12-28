@@ -1,0 +1,69 @@
+{
+  "schema_version": "1",
+  "generated_at": "2026-12-28T19:44:42Z",
+  "report_date": "20261229",
+  "git": {
+    "repo": "murakotaro4/MS_data",
+    "branch": "main",
+    "head_sha": "628cdf81af86bb8ab7d791e8b1176fb78465c3d8"
+  },
+  "github": {
+    "run_id": "52371289035",
+    "run_attempt": "1",
+    "workflow": "data update",
+    "event_name": "schedule"
+  },
+  "params": {
+    "ttl": "1h",
+    "rate": "2.0",
+    "limit": "0"
+  },
+  "inputs": {
+    "index": {
+      "path": "cache/index.json",
+      "sha256": "9d98d261b07c846af86f0712f52ba5a0f28da9ec1d9dad44e79ae0fe3ac245e9",
+      "size_bytes": 149986,
+      "record_count": 609
+    },
+    "details_jsonl": {
+      "path": "cache/details.jsonl",
+      "sha256": "fccc56faeef4c04c861914185fb5b7322070a5c9c207cb130eb48646b7be6ae6",
+      "size_bytes": 80260,
+      "record_count": 67
+    },
+    "details_json": {
+      "path": "cache/details.json",
+      "sha256": "35a8cf3b2cc2cf9693f4d7c7bc138ba6845bc064a30473c6b4c41d641fcb8e59",
+      "size_bytes": 104713,
+      "record_count": 67
+    },
+    "html_cache": {
+      "path": "cache/html",
+      "sha256": "5c4bf542d176b7470f5958f401f68d9aa949a83bdf377c40f95b68ae79a71c6a",
+      "file_count": 64,
+      "size_bytes": 10940428
+    }
+  },
+  "outputs": {
+    "msdata_json": {
+      "path": "msData.json",
+      "sha256": "7aca03285e8bf0ec8e2540e7396af1aedf129e622dc70f2ed5d1d44512740f7a",
+      "size_bytes": 2711798,
+      "record_count": 1753
+    },
+    "diff_report": {
+      "path": "reports/2026/12/diff_msdata_20261229.md",
+      "sha256": "e8ddc83b2003c772db1326dd5e9a7cb2db3e445ca86eb77fa3b6d962a32750f0",
+      "size_bytes": 1445
+    }
+  },
+  "artifact": {
+    "name": "raw-snapshot-20261229-run-52371289035",
+    "retention_days": 90
+  },
+  "release": {
+    "tag": "raw-snapshot-20261229-run-52371289035",
+    "asset_name": "raw_snapshot_20261229_run52371289035.tar.xz",
+    "url": "https://github.com/murakotaro4/MS_data/releases/tag/raw-snapshot-20261229-run-52371289035"
+  }
+}
