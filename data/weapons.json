@@ -2905,7 +2905,7 @@
   {"ms_name": "ビショップ", "kind": "副兵装", "name": "有線式メガ粒子砲x2［挟撃］", "levels": [1, 2, 3, 4], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/1405.html"},
   {"ms_name": "ファントムガンダム", "kind": "主兵装", "category": "射撃", "name": "バタフライバスターB［Gモード］", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
   {"ms_name": "ファントムガンダム", "kind": "主兵装", "category": "格闘", "name": "バタフライバスターB［Sモード］", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
-  {"ms_name": "ファントムガンダム", "kind": "副兵装", "name": "Bバスター［[Gモード］［照射］", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
+  {"ms_name": "ファントムガンダム", "kind": "副兵装", "name": "Bバスター［Gモード］［照射］", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
   {"ms_name": "ファントムガンダム", "kind": "副兵装", "name": "フレイム・ソードx2", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
   {"ms_name": "ファントムガンダム", "kind": "副兵装", "name": "ファントムライト稼働", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
   {"ms_name": "ファントムガンダム", "kind": "副兵装", "name": "BバスターB［Gモード］（変形）", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8050.html"},
