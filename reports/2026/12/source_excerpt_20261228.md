@@ -6,11 +6,11 @@ atwiki は Cloudflare により外部エージェントからの直接閲覧が�
 
 ## サマリ
 
-- excerpt_rows: 55
+- excerpt_rows: 57
 - source_pages: 6
 - match: 55
 - mismatch: 0
-- no_row: 0
+- no_row: 2
 - html_missing: 0
 
 ## 取得元ページ
@@ -35,6 +35,7 @@ atwiki は Cloudflare により外部エージェントからの直接閲覧が�
 | ΖプラスC1型\_LV3 | LV3 | HP | 23000 | 26000 | 26000 | 一致 | 機体HP: LV1=20000 / LV2=23000 / LV3=26000 / LV4=29000 |
 | ΖプラスC1型\_LV4 | LV4 | HP | 25000 | 29000 | 29000 | 一致 | 機体HP: LV1=20000 / LV2=23000 / LV3=26000 / LV4=29000 |
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | HP |  | 20500 | 20500 | 一致 | 機体HP: LV1=16500 / LV2=18500 / LV3=20500 / LV4=22500 |
+| サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | fullst |  | \[{"name": "耐格闘装甲補強", "level": 1, "points": null}, {"name": "AD\-PA", "level": 1, "points": null}, {"name": "冷却補助システム", "level": 1, "points": null}, {"name": "複合拡張パーツスロット", "level": 1, "points": null}, {"name": "強化セキュリティ", "level": 1, "points": null}, {"name": "AD\-PA", "level": 4, "points": null}\] |  | 表に行なし |  |
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | カウンター |  | 特殊 | 特殊 | 一致 | カウンター: LV1=特殊 / LV2=特殊 / LV3=特殊 / LV4=特殊 / LV5=特殊 / LV6=特殊 / LV7=特殊 / LV8=特殊 |
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | コスト |  | 600 | 600 | 一致 | Cost: LV1=500 / LV2=550 / LV3=600 / LV4=650 |
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | スピード |  | 145 | 145 | 一致 | スピード: LV1=145 / LV2=145 / LV3=145 / LV4=145 |
@@ -54,6 +55,7 @@ atwiki は Cloudflare により外部エージェントからの直接閲覧が�
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | 遠スロット |  | 11 | 11 | 一致 | 遠距離: LV1=7 / LV2=9 / LV3=11 / LV4=13 |
 | サイコ・ザク マークⅡ【TB】\_LV3 | LV3 | 高速移動 |  | 225 | 225 | 一致 | 高速移動: LV1=225 / LV2=225 / LV3=225 / LV4=225 |
 | サイコ・ザク マークⅡ【TB】\_LV4 | LV4 | HP |  | 22500 | 22500 | 一致 | 機体HP: LV1=16500 / LV2=18500 / LV3=20500 / LV4=22500 |
+| サイコ・ザク マークⅡ【TB】\_LV4 | LV4 | fullst |  | \[{"name": "耐格闘装甲補強", "level": 1, "points": null}, {"name": "AD\-PA", "level": 1, "points": null}, {"name": "冷却補助システム", "level": 1, "points": null}, {"name": "複合拡張パーツスロット", "level": 1, "points": null}, {"name": "強化セキュリティ", "level": 1, "points": null}, {"name": "AD\-PA", "level": 4, "points": null}\] |  | 表に行なし |  |
 | サイコ・ザク マークⅡ【TB】\_LV4 | LV4 | カウンター |  | 特殊 | 特殊 | 一致 | カウンター: LV1=特殊 / LV2=特殊 / LV3=特殊 / LV4=特殊 / LV5=特殊 / LV6=特殊 / LV7=特殊 / LV8=特殊 |
 | サイコ・ザク マークⅡ【TB】\_LV4 | LV4 | コスト |  | 650 | 650 | 一致 | Cost: LV1=500 / LV2=550 / LV3=600 / LV4=650 |
 | サイコ・ザク マークⅡ【TB】\_LV4 | LV4 | スピード |  | 145 | 145 | 一致 | スピード: LV1=145 / LV2=145 / LV3=145 / LV4=145 |
