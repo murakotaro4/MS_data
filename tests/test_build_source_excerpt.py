@@ -299,3 +299,20 @@ def test_fullst_excerpt_compares_only_direct_rows(
             assert str(adopted[-1]["points"]) in cells[4]
         if scenario == "removed":
             assert str(adopted[-1]["points"]) in cells[3]
+
+
+def test_added_level_keeps_fullst_without_direct_row(tmp_path: Path):
+    html_dir = tmp_path / "html"
+    _write_cache(html_dir)
+    adopted = [{"name": f"強化{i}", "level": 1, "points": None} for i in range(6)]
+    new = _record(3, HP=10000, fullst=adopted, 必要階級="少尉")
+    rows, pages = excerpt.collect_excerpt([], [new], html_dir)
+
+    assert not any(row.field_name == "必要階級" for row in rows)
+    (row,) = [row for row in rows if row.field_name == "fullst"]
+    assert row.status == excerpt.STATUS_NO_ROW
+    assert row.source_text == row.row_text == ""
+    assert row.new_text.count('"points": null') == 6
+    assert "- no_row: 1" in excerpt.build_report_lines(rows, pages, "20261228")
+    assert rows.index(row) > 0
+    assert row.new_text in "\n".join(excerpt.build_pr_section(rows, "report.md", 1))

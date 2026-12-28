@@ -266,8 +266,13 @@ def collect_excerpt(
             if field_name in {"MS名", "wiki_url"}:
                 continue
             row = _excerpt_row(name, op, field_name, old_val, new_val, page)
-            # 追加レコードは表に対応する行がある項目だけを載せる
-            if op == "added" and name not in old and row.status == STATUS_NO_ROW:
+            # 新規LVの強化リストは直接行がなくても前LV補完の確認に必要。
+            if (
+                op == "added"
+                and name not in old
+                and row.status == STATUS_NO_ROW
+                and field_name != "fullst"
+            ):
                 continue
             rows.append(row)
     return rows, pages
@@ -325,7 +330,15 @@ def build_pr_section(
     if not rows:
         lines.append("変更項目なし")
         return lines
+    # 抜粋の上限で直接行のない強化リストが隠れないようにする。
     shown = rows[:max_rows]
+    if len(rows) > max_rows:
+        shown = sorted(
+            rows,
+            key=lambda row: not (
+                row.field_name == "fullst" and row.status == STATUS_NO_ROW
+            ),
+        )[:max_rows]
     append_table(lines, EXCERPT_HEADERS, [row.cells() for row in shown])
     lines.append("")
     if len(rows) > len(shown):
