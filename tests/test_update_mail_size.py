@@ -9,7 +9,7 @@ from ms_data.audit.source_slots import empty_audit
 from ms_data.audit.source_slots import render_markdown as render_source
 from ms_data.reporting.build_update_mail_body import _audit_lines, main
 from ms_data.reporting.update_mail_display import MAX_HTML_BYTES
-from ms_data.reporting.update_mail_html import prepare_update_mail
+from ms_data.reporting.update_mail_html import _inline_styles, prepare_update_mail
 from ms_data.reporting.update_mail_model import build_mail_view, localize_mail_body
 
 
@@ -267,3 +267,25 @@ def test_missing_or_invalid_repository_does_not_invent_link(
     assert (
         BeautifulSoup(html.read_text(encoding="utf-8"), "html.parser").find("a") is None
     )
+
+
+@pytest.mark.parametrize("element", ["<div></div>", "<h2>大きな通知</h2>"])
+def test_discarded_html_skips_style_selection(
+    element: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def reject_selection(*args: object, **kwargs: object) -> None:
+        pytest.fail("上限超過が確定した候補の装飾は不要")
+
+    monkeypatch.setattr(BeautifulSoup, "select", reject_selection)
+    html = element * (MAX_HTML_BYTES // len(element.encode("utf-8")) + 1)
+    assert len(_inline_styles(html).encode("utf-8")) > MAX_HTML_BYTES
+
+
+def test_character_references_can_fit_after_serialization() -> None:
+    count = MAX_HTML_BYTES // len("&quot;") + 1
+    html = "<h2>" + "&quot;" * count + "</h2>"
+    assert len(html.encode("utf-8")) > MAX_HTML_BYTES
+    result = _inline_styles(html)
+    assert len(result.encode("utf-8")) <= MAX_HTML_BYTES
+    heading = BeautifulSoup(result, "html.parser").find("h2")
+    assert heading and heading.get("style") and heading.get_text() == '"' * count
