@@ -324,7 +324,31 @@ def _inline_styles(html: str) -> str:
     """HTMLメールの基本表示をstyle属性に持たせ、headのCSSなしでも読み取れる。"""
     from bs4 import BeautifulSoup
 
+    from ms_data.reporting.update_mail_display import MAX_HTML_BYTES
+
+    # 値はエスケープ済みで、表やカードの固定タグは整形後にも残る。
+    # それだけで上限を超える候補は解析せず、fit_mail_view に戻す。
+    large = len(html.encode("utf-8")) > MAX_HTML_BYTES
+    if large:
+        tags = (
+            "<tr>",
+            "</tr>",
+            '<th scope="row">',
+            "</th>",
+            '<td class="after">',
+            "</td>",
+            "<div>",
+            "</div>",
+        )
+        if sum(len(tag) * html.count(tag) for tag in tags) > MAX_HTML_BYTES:
+            return html
+
     soup = BeautifulSoup(html, "html.parser")
+    if large:
+        # 文字参照や空白が縮む場合があるので入力サイズだけでは除外しない。
+        unstyled = str(soup)
+        if len(unstyled.encode("utf-8")) > MAX_HTML_BYTES:
+            return unstyled
     styles = {
         "h1": "font-size:24px;line-height:1.4;font-weight:600;margin:20px 0 8px",
         "h2": "font-size:18px;line-height:1.5;margin:0 0 12px;font-weight:600",
