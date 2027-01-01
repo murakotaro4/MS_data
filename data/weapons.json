@@ -414,6 +414,8 @@
   {"ms_name": "νガンダム［HWS装備］", "kind": "副兵装", "name": "フィン・ファンネル［防御］", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5681.html"},
   {"ms_name": "νガンダム［HWS装備］", "kind": "副兵装", "name": "ミサイルx4", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5681.html"},
   {"ms_name": "νガンダム［HWS装備］", "kind": "副兵装", "name": "2連装メガ粒子砲", "levels": [1, 2], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5681.html"},
+  {"ms_name": "∀ガンダム", "kind": "主兵装", "category": "射撃", "name": "∀ガンダム用ビーム・ライフル", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8174.html"},
+  {"ms_name": "∀ガンダム", "kind": "主兵装", "category": "格闘", "name": "∀ガンダム用ビーム・サーベル", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8174.html"},
   {"ms_name": "∀ガンダム", "kind": "副兵装", "name": "胸部ミサイルx6", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8174.html"},
   {"ms_name": "∀ガンダム", "kind": "副兵装", "name": "ガンダム・ハンマー", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8174.html"},
   {"ms_name": "∀ガンダム", "kind": "副兵装", "name": "∀ガンダム用B・ライフル［速射］", "levels": [1], "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/8174.html"},

@@ -106522,6 +106522,31 @@
         "name": "強行出撃",
         "level": 1,
         "points": null
+      },
+      {
+        "name": "AD-PA",
+        "level": 1,
+        "points": 2990
+      },
+      {
+        "name": "フレーム補強",
+        "level": 1,
+        "points": 3910
+      },
+      {
+        "name": "複合拡張パーツスロット",
+        "level": 1,
+        "points": 4600
+      },
+      {
+        "name": "AD-PA",
+        "level": 4,
+        "points": 9200
+      },
+      {
+        "name": "緊急格闘防御機構",
+        "level": 2,
+        "points": 13800
       }
     ]
   },
