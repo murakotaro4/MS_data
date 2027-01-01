@@ -1,0 +1,81 @@
+{
+  "schema_version": "1",
+  "report_date": "20270102",
+  "source_run_id": "53170297807",
+  "index": {
+    "total_count": 611,
+    "candidate_count": 4,
+    "full_update": false,
+    "mode": "fast",
+    "fast_path": true,
+    "fallback_reason": "none",
+    "age_coverage": 1.0,
+    "reason_counts": {
+      "recent_update": 4
+    },
+    "min_age_coverage": 0.95
+  },
+  "fetch": {
+    "totals": {
+      "network_requests": 5,
+      "status_200": 5,
+      "status_304": 0,
+      "failures": 0,
+      "body_bytes": 2086154,
+      "cache_hits": 0,
+      "duration_seconds": 6.637
+    },
+    "phases": {
+      "index": {
+        "network_requests": 1,
+        "status_200": 1,
+        "status_304": 0,
+        "failures": 0,
+        "body_bytes": 871911,
+        "cache_hits": 0,
+        "started_at": "2027-01-01T17:04:12.549722Z",
+        "duration_seconds": 2.209
+      },
+      "details": {
+        "network_requests": 4,
+        "status_200": 4,
+        "status_304": 0,
+        "failures": 0,
+        "body_bytes": 1214243,
+        "cache_hits": 0,
+        "started_at": "2027-01-01T17:04:15.233381Z",
+        "duration_seconds": 4.428
+      }
+    }
+  },
+  "detail_fetch": {
+    "attempted_url_count": 4,
+    "successful_url_count": 4,
+    "failed_url_count": 0,
+    "parse_exception_count": 0,
+    "repeated_parse_failures": [],
+    "http_status_counts": {
+      "200": 4
+    },
+    "conditional_cache_hit_count": 0,
+    "cache_utilization": 0.0,
+    "state_entry_count": 611
+  },
+  "details": {
+    "json_records": 7,
+    "jsonl_records": 7
+  },
+  "msdata_diff": {
+    "old_count": 1755,
+    "new_count": 1755,
+    "added": 0,
+    "removed": 0,
+    "changed": 1
+  },
+  "official_overrides": {
+    "remove_due_count": 0,
+    "evidence_counts": {},
+    "missing_evidence_count": 0
+  },
+  "warnings": []
+}
