@@ -29,49 +29,20 @@ from ms_data.scraping.change_detection import (
 )
 from ms_data.scraping.defaults import DEFAULT_RATE, DEFAULT_TTL, INDEX_URL
 
-# 既定パス・既定値（対応する環境変数で上書き可能）
-DEFAULT_MSDATA = paths.MSDATA.as_posix()  # MSDATA
-DEFAULT_INDEX_OUT = paths.INDEX_JSON.as_posix()  # INDEX_OUT
-DEFAULT_DETAILS_OUT = paths.DETAILS_JSONL.as_posix()  # DETAILS_OUT
-DEFAULT_DETAILS_JSON = paths.DETAILS_JSON.as_posix()  # DETAILS_JSON
-DEFAULT_HTML_DIR = paths.HTML_CACHE_DIR.as_posix()  # HTML_DIR
-DEFAULT_REPORTS_DIR = paths.REPORTS_DIR.as_posix()  # REPORTS_DIR
-DEFAULT_LABELS_OUT = paths.LABELS_RAW_JSONL.as_posix()  # LABELS_OUT
-DEFAULT_OVERRIDES_DIR = (
-    paths.OFFICIAL_OVERRIDES_DIR.as_posix()
-)  # OFFICIAL_OVERRIDES_DIR
-DEFAULT_OFFICIAL_OVERRIDES_SCHEMA = paths.OFFICIAL_OVERRIDES_SCHEMA.as_posix()
-DEFAULT_REPORTS_MANIFEST = paths.REPORTS_MANIFEST.as_posix()
-DEFAULT_REPORT_SCHEMA_DIR = paths.REPORT_SCHEMAS_DIR.as_posix()
-DEFAULT_CHANGED_INDEX_OUT = paths.CHANGED_INDEX_JSON.as_posix()
-DEFAULT_CHANGED_META_OUT = paths.CHANGED_INDEX_META_JSON.as_posix()
-DEFAULT_DETAIL_FETCH_STATE = paths.DETAIL_FETCH_STATE_JSON.as_posix()
-DEFAULT_FIELD_COMPLETENESS_ALLOWLIST = paths.FIELD_COMPLETENESS_ALLOWLIST.as_posix()
-DEFAULT_WEAPONS = paths.WEAPONS_JSON.as_posix()  # WEAPONS
-DEFAULT_WEAPONS_SCHEMA = paths.WEAPONS_SCHEMA.as_posix()  # WEAPONS_SCHEMA
-
-
 # ---------------------------------------------------------------------------
 # 共通ヘルパー
 # ---------------------------------------------------------------------------
 
 
-def _env(name: str, default: str) -> str:
+def _env(name: str, default: str | Path) -> str:
     """default 付き env_str の str 確定版（戻り値が None にならない）。"""
-    return _env_str(name, default) or default
-
-
-def _today() -> str:
-    return today_jst()
-
-
-def _run(*args: str) -> int:
-    completed = subprocess.run(args, check=False)
-    return int(completed.returncode)
+    fallback = default.as_posix() if isinstance(default, Path) else default
+    return _env_str(name, fallback) or fallback
 
 
 def _run_python_module(module: str, *args: str) -> int:
-    return _run(sys.executable, "-m", module, *args)
+    completed = subprocess.run((sys.executable, "-m", module, *args), check=False)
+    return int(completed.returncode)
 
 
 def _require_env(name: str) -> str:
@@ -99,12 +70,12 @@ def _network_flags() -> list[str]:
 
 
 def _report_date() -> str:
-    return _env("REPORT_DATE", _today())
+    return _env("REPORT_DATE", today_jst())
 
 
 def _report_out(env_name: str, prefix: str, ext: str) -> str:
     report_date = _report_date()
-    reports_dir = _env("REPORTS_DIR", DEFAULT_REPORTS_DIR)
+    reports_dir = _env("REPORTS_DIR", paths.REPORTS_DIR)
     return _env(
         env_name,
         f"{paths.reports_month_dir(report_date, base_dir=reports_dir)}/{prefix}_{report_date}.{ext}",
@@ -119,24 +90,20 @@ def _diff_out() -> str:
     return _report_out("DIFF_OUT", "diff_msdata", "md")
 
 
-def _overrides_audit_out() -> str:
-    return _report_out("OFFICIAL_OVERRIDES_AUDIT_OUT", "official_overrides_audit", "md")
-
-
 def _raw_snapshot_file() -> str:
     return _env("RAW_SNAPSHOT_FILE", f"raw_snapshot_{_report_date()}_runlocal.tar.xz")
 
 
 def _changed_index_out() -> str:
-    return _env("CHANGED_INDEX_OUT", DEFAULT_CHANGED_INDEX_OUT)
+    return _env("CHANGED_INDEX_OUT", paths.CHANGED_INDEX_JSON)
 
 
 def _changed_meta_out() -> str:
-    return _env("CHANGED_META_OUT", DEFAULT_CHANGED_META_OUT)
+    return _env("CHANGED_META_OUT", paths.CHANGED_INDEX_META_JSON)
 
 
 def _detail_fetch_state() -> str:
-    return _env("DETAIL_FETCH_STATE", DEFAULT_DETAIL_FETCH_STATE)
+    return _env("DETAIL_FETCH_STATE", paths.DETAIL_FETCH_STATE_JSON)
 
 
 def _fast_ttl() -> str:
@@ -152,13 +119,6 @@ def task_help() -> int:
     for name in sorted(TASKS):
         print(name)
     return 0
-
-
-def task_setup() -> int:
-    rc = _run("uv", "venv")
-    if rc != 0:
-        return rc
-    return _run("uv", "sync", "--dev")
 
 
 def task_format() -> int:
@@ -179,10 +139,6 @@ def task_format_check() -> int:
 
 def task_lint() -> int:
     return _run_python_module("ruff", "check", ".")
-
-
-def task_test() -> int:
-    return _run_python_module("pytest", "-q")
 
 
 def task_test_cov() -> int:
@@ -221,14 +177,14 @@ def task_ci() -> int:
 
 def task_validate() -> int:
     return _run_python_module(
-        "ms_data.validation.validate_msdata", _env("MSDATA", DEFAULT_MSDATA)
+        "ms_data.validation.validate_msdata", _env("MSDATA", paths.MSDATA)
     )
 
 
 def task_validate_strict() -> int:
     return _run_python_module(
         "ms_data.validation.validate_msdata",
-        _env("MSDATA", DEFAULT_MSDATA),
+        _env("MSDATA", paths.MSDATA),
         "--fail-on-typo",
     )
 
@@ -237,16 +193,16 @@ def task_validate_official_overrides_schema() -> int:
     return _run_python_module(
         "ms_data.validation.validate_official_overrides_schema",
         "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
+        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
         "--schema",
-        _env("OFFICIAL_OVERRIDES_SCHEMA", DEFAULT_OFFICIAL_OVERRIDES_SCHEMA),
+        _env("OFFICIAL_OVERRIDES_SCHEMA", paths.OFFICIAL_OVERRIDES_SCHEMA),
     )
 
 
 def task_validate_custom_parts() -> int:
     return _run_python_module(
         "ms_data.validation.validate_custom_parts",
-        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS.as_posix()),
+        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
     )
 
 
@@ -254,9 +210,9 @@ def task_validate_weapons() -> int:
     """data/weapons.json（兵装名の一覧）のスキーマ・意味検証。"""
     return _run_python_module(
         "ms_data.validation.validate_weapons",
-        _env("WEAPONS", DEFAULT_WEAPONS),
+        _env("WEAPONS", paths.WEAPONS_JSON),
         "--schema",
-        _env("WEAPONS_SCHEMA", DEFAULT_WEAPONS_SCHEMA),
+        _env("WEAPONS_SCHEMA", paths.WEAPONS_SCHEMA),
     )
 
 
@@ -265,11 +221,11 @@ def task_update_weapons() -> int:
     return _run_python_module(
         "ms_data.pipeline.update_weapons",
         "--index",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--html-dir",
-        _env("HTML_DIR", DEFAULT_HTML_DIR),
+        _env("HTML_DIR", paths.HTML_CACHE_DIR),
         "--weapons",
-        _env("WEAPONS", DEFAULT_WEAPONS),
+        _env("WEAPONS", paths.WEAPONS_JSON),
     )
 
 
@@ -279,9 +235,9 @@ def task_validate_report_contract() -> int:
         "--mode",
         _env("MODE", "ci"),
         "--manifest",
-        _env("REPORTS_MANIFEST", DEFAULT_REPORTS_MANIFEST),
+        _env("REPORTS_MANIFEST", paths.REPORTS_MANIFEST),
         "--reports-dir",
-        _env("REPORTS_DIR", DEFAULT_REPORTS_DIR),
+        _env("REPORTS_DIR", paths.REPORTS_DIR),
         "--report-date",
         _env("REPORT_DATE", ""),
         "--source-run-id",
@@ -305,9 +261,9 @@ def task_validate_generated_reports() -> int:
     return _run_python_module(
         "ms_data.validation.validate_generated_reports",
         "--reports-dir",
-        _env("REPORTS_DIR", DEFAULT_REPORTS_DIR),
+        _env("REPORTS_DIR", paths.REPORTS_DIR),
         "--schema-dir",
-        _env("REPORT_SCHEMA_DIR", DEFAULT_REPORT_SCHEMA_DIR),
+        _env("REPORT_SCHEMA_DIR", paths.REPORT_SCHEMAS_DIR),
     )
 
 
@@ -330,7 +286,7 @@ def _index_argv(ttl: str) -> list[str]:
         "--url",
         _env("INDEX_URL", INDEX_URL),
         "--out",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--ttl",
         ttl,
         *_network_flags(),
@@ -351,24 +307,24 @@ def _fetch_rate_limit_ttl(ttl: str) -> list[str]:
 
 def _details_argv(
     *,
-    input_path: str | None,
+    input_path: str,
     ttl: str,
     changed_only: bool,
 ) -> list[str]:
-    """`details`（input_path あり）/ `all`（None）サブコマンドの引数。"""
-    args = ["details", "--in", input_path] if input_path is not None else ["all"]
-    args.extend(
-        [
-            "--out",
-            _env("DETAILS_OUT", DEFAULT_DETAILS_OUT),
-            *_fetch_rate_limit_ttl(ttl),
-            "--detail-fetch-state-out",
-            _detail_fetch_state(),
-            "--overrides-dir",
-            _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
-            *_network_flags(),
-        ]
-    )
+    """`details` サブコマンドの引数。"""
+    args = [
+        "details",
+        "--in",
+        input_path,
+        "--out",
+        _env("DETAILS_OUT", paths.DETAILS_JSONL),
+        *_fetch_rate_limit_ttl(ttl),
+        "--detail-fetch-state-out",
+        _detail_fetch_state(),
+        "--overrides-dir",
+        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
+        *_network_flags(),
+    ]
     if changed_only:
         args.append("--changed-only")
     return args
@@ -381,7 +337,7 @@ def task_scrape_index() -> int:
 def task_scrape_details() -> int:
     return _scrape(
         *_details_argv(
-            input_path=_env("DETAILS_IN", DEFAULT_INDEX_OUT),
+            input_path=_env("DETAILS_IN", paths.INDEX_JSON),
             ttl=_env("TTL", DEFAULT_TTL),
             changed_only=_env_flag("CHANGED_ONLY"),
         )
@@ -393,20 +349,10 @@ def task_custom_parts() -> int:
     return _run_python_module(
         "ms_data.scraping.custom_parts",
         "--out",
-        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS.as_posix()),
+        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
         "--ttl",
         _env("TTL", DEFAULT_TTL),
         *_network_flags(),
-    )
-
-
-def task_scrape_all() -> int:
-    return _scrape(
-        *_details_argv(
-            input_path=None,
-            ttl=_env("TTL", DEFAULT_TTL),
-            changed_only=_env_flag("CHANGED_ONLY"),
-        )
     )
 
 
@@ -414,21 +360,21 @@ def task_detect_changed() -> int:
     args = [
         "detect-changed",
         "--in",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--out",
         _changed_index_out(),
         "--meta-out",
         _changed_meta_out(),
         "--reports-dir",
-        _env("REPORTS_DIR", DEFAULT_REPORTS_DIR),
+        _env("REPORTS_DIR", paths.REPORTS_DIR),
         "--msdata",
-        _env("MSDATA", DEFAULT_MSDATA),
+        _env("MSDATA", paths.MSDATA),
         "--freshness-window",
         _env("FRESHNESS_WINDOW", "1h"),
         "--detail-fetch-state",
         _detail_fetch_state(),
         "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
+        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
         "--stale-detail-days",
         _env("STALE_DETAIL_DAYS", "14"),
         "--min-age-coverage",
@@ -476,7 +422,7 @@ def _fetch_changed_details(changed_index: list[dict], meta: dict, ttl: str) -> i
 
 def _import_and_validate_if_details() -> int:
     """details 出力が空でなければ import-details → validate-strict。"""
-    details_jsonl = Path(_env("DETAILS_OUT", DEFAULT_DETAILS_OUT))
+    details_jsonl = Path(_env("DETAILS_OUT", paths.DETAILS_JSONL))
     if not details_jsonl.exists() or details_jsonl.stat().st_size == 0:
         print("update-fast: details output is empty, skip import/validate")
         return 0
@@ -527,8 +473,8 @@ def task_update_fast() -> int:
 
     # 候補ゼロ・全件取得失敗でも今回の空結果を保存し、前回の取得証拠を残さない。
     for path, empty in (
-        (Path(_env("DETAILS_OUT", DEFAULT_DETAILS_OUT)), ""),
-        (Path(_env("DETAILS_JSON", DEFAULT_DETAILS_JSON)), "[]\n"),
+        (Path(_env("DETAILS_OUT", paths.DETAILS_JSONL)), ""),
+        (Path(_env("DETAILS_JSON", paths.DETAILS_JSON)), "[]\n"),
     ):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(empty, encoding="utf-8")
@@ -549,9 +495,9 @@ def task_labels() -> int:
     return _scrape(
         "labels",
         "--in",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--out",
-        _env("LABELS_OUT", DEFAULT_LABELS_OUT),
+        _env("LABELS_OUT", paths.LABELS_RAW_JSONL),
         *_fetch_rate_limit_ttl(_env("TTL", DEFAULT_TTL)),
         *_network_flags(),
     )
@@ -562,21 +508,14 @@ def task_labels() -> int:
 # ---------------------------------------------------------------------------
 
 
-def task_update() -> int:
-    input_path = _env_str("INPUT")
-    return _run_python_module(
-        "ms_data.pipeline.update_msdata", "-i", *([input_path] if input_path else [])
-    )
-
-
 def task_normalize() -> int:
     return _run_python_module("ms_data.pipeline.update_msdata", "-i")
 
 
 def task_import_details() -> int:
     """details.jsonl → details.json 変換 → msData.json へマージ。"""
-    details_jsonl = _env("DETAILS_OUT", DEFAULT_DETAILS_OUT)
-    details_json = _env("DETAILS_JSON", DEFAULT_DETAILS_JSON)
+    details_jsonl = _env("DETAILS_OUT", paths.DETAILS_JSONL)
+    details_json = _env("DETAILS_JSON", paths.DETAILS_JSON)
     rc = _run_python_module(
         "ms_data.pipeline.jsonl_to_json", details_jsonl, details_json
     )
@@ -590,35 +529,23 @@ def task_import_details() -> int:
 # ---------------------------------------------------------------------------
 
 
-def task_report_diff() -> int:
-    return _run_python_module(
-        "ms_data.reporting.report_msdata_diff",
-        "--old",
-        _require_env("OLD"),
-        "--new",
-        _require_env("NEW"),
-        "--out",
-        _require_env("OUT"),
-    )
-
-
 def task_provenance() -> int:
     report_date = _report_date()
     args = [
         "--date",
         report_date,
         "--index",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--details-jsonl",
-        _env("DETAILS_OUT", DEFAULT_DETAILS_OUT),
+        _env("DETAILS_OUT", paths.DETAILS_JSONL),
         "--details-json",
-        _env("DETAILS_JSON", DEFAULT_DETAILS_JSON),
+        _env("DETAILS_JSON", paths.DETAILS_JSON),
         "--msdata",
-        _env("MSDATA", DEFAULT_MSDATA),
+        _env("MSDATA", paths.MSDATA),
         "--diff",
         _diff_out(),
         "--html-dir",
-        _env("HTML_DIR", DEFAULT_HTML_DIR),
+        _env("HTML_DIR", paths.HTML_CACHE_DIR),
         "--out",
         _provenance_out(),
         "--ttl",
@@ -650,10 +577,10 @@ def task_snapshot() -> int:
         _env_str("OFFICIAL_OVERRIDE_RAW_OUT"),
     )
     files = [
-        _env("HTML_DIR", DEFAULT_HTML_DIR),
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
-        _env("DETAILS_OUT", DEFAULT_DETAILS_OUT),
-        _env("DETAILS_JSON", DEFAULT_DETAILS_JSON),
+        _env("HTML_DIR", paths.HTML_CACHE_DIR),
+        _env("INDEX_OUT", paths.INDEX_JSON),
+        _env("DETAILS_OUT", paths.DETAILS_JSONL),
+        _env("DETAILS_JSON", paths.DETAILS_JSON),
         _detail_fetch_state(),
         _changed_meta_out(),
         _changed_index_out(),
@@ -684,37 +611,6 @@ def task_verify_snapshot_restore() -> int:
     )
 
 
-def task_atwiki_quality_report() -> int:
-    report_date = _report_date()
-    return _run_python_module(
-        "ms_data.reporting.build_atwiki_quality_report",
-        "--report-date",
-        report_date,
-        "--source-run-id",
-        _env("GITHUB_RUN_ID", "local"),
-        "--index",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
-        "--changed-index",
-        _changed_index_out(),
-        "--changed-meta",
-        _changed_meta_out(),
-        "--detail-fetch-state",
-        _detail_fetch_state(),
-        "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
-        "--details-json",
-        _env("DETAILS_JSON", DEFAULT_DETAILS_JSON),
-        "--details-jsonl",
-        _env("DETAILS_OUT", DEFAULT_DETAILS_OUT),
-        "--before-msdata",
-        _env("BEFORE", paths.MSDATA_BEFORE.as_posix()),
-        "--current-msdata",
-        _env("MSDATA", DEFAULT_MSDATA),
-        "--out",
-        _report_out("ATWIKI_QUALITY_OUT", "atwiki_quality", "json"),
-    )
-
-
 # ---------------------------------------------------------------------------
 # 監査
 # ---------------------------------------------------------------------------
@@ -724,7 +620,7 @@ def task_audit_labels() -> int:
     return _run_python_module(
         "ms_data.audit.audit_labels",
         "--in",
-        _env("LABELS_OUT", DEFAULT_LABELS_OUT),
+        _env("LABELS_OUT", paths.LABELS_RAW_JSONL),
         "--out",
         _report_out("AUDIT_LABELS_OUT", "label_audit", "md"),
     )
@@ -734,111 +630,26 @@ def task_audit_index() -> int:
     return _run_python_module(
         "ms_data.audit.audit_index_vs_msdata",
         "--index",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
+        _env("INDEX_OUT", paths.INDEX_JSON),
         "--ms",
-        _env("MSDATA", DEFAULT_MSDATA),
+        _env("MSDATA", paths.MSDATA),
         "--out",
         _report_out("AUDIT_INDEX_OUT", "index_ms_audit", "md"),
     )
 
 
-def task_rollback_guard() -> int:
-    args = [
-        "--old",
-        _require_env("OLD"),
-        "--new",
-        _require_env("NEW"),
-        "--official-overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
-        "--out",
-        _report_out("ROLLBACK_GUARD_OUT", "rollback_guard", "md"),
-        *_switch("--fail-on-protected-rollback", "FAIL_ON_PROTECTED_ROLLBACK"),
-    ]
-    return _run_python_module("ms_data.audit.detect_msdata_rollbacks", *args)
-
-
-def task_audit_official_overrides() -> int:
-    args = [
-        "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", DEFAULT_OVERRIDES_DIR),
-        "--current",
-        _env("CURRENT", DEFAULT_MSDATA),
-        "--index",
-        _env("INDEX_OUT", DEFAULT_INDEX_OUT),
-        "--detail-fetch-state",
-        _detail_fetch_state(),
-        "--changed-meta",
-        _changed_meta_out(),
-        "--out",
-        _overrides_audit_out(),
-        *_optional_arg("--raw", "RAW"),
-        *_optional_arg("--before", "BEFORE"),
-        *_optional_arg("--today", "TODAY"),
-        *_switch("--fail-on-protected-rollback", "FAIL_ON_PROTECTED_ROLLBACK"),
-        *_switch("--fail-on-remove-due", "FAIL_ON_REMOVE_DUE"),
-        *_optional_arg("--source-slot-audit", "SOURCE_SLOT_AUDIT_OUT"),
-    ]
-    return _run_python_module("ms_data.audit.audit_official_overrides", *args)
-
-
-def task_notify_override_due() -> int:
-    """official_overrides 期限確認 Issue の作成・追記（同件数・同対象ならスキップ）。
-
-    REVIEW_DUE / REMOVE_DUE / DUE_FINGERPRINT は監査の outputs を渡す。
-    """
-    report_date = _report_date()
-    args = [
-        "--repo",
-        _require_env("GITHUB_REPOSITORY"),
-        "--report-date",
-        report_date,
-        "--review-due",
-        _env("REVIEW_DUE", "0"),
-        "--remove-due",
-        _env("REMOVE_DUE", "0"),
-        "--audit-report",
-        _overrides_audit_out(),
-        "--run-url",
-        _require_env("RUN_URL"),
-        *_optional_arg("--due-fingerprint", "DUE_FINGERPRINT"),
-        *_optional_arg("--step-summary", "GITHUB_STEP_SUMMARY"),
-    ]
-    return _run_python_module("ms_data.gh.notify_override_due", *args)
-
-
-def task_audit_field_completeness() -> int:
-    args = [
-        "--msdata",
-        _env("MSDATA", DEFAULT_MSDATA),
-        "--allowlist",
-        _env(
-            "FIELD_COMPLETENESS_ALLOWLIST",
-            DEFAULT_FIELD_COMPLETENESS_ALLOWLIST,
-        ),
-        "--out",
-        _report_out("FIELD_COMPLETENESS_OUT", "field_completeness", "md"),
-        *_optional_arg("--today", "TODAY"),
-        *_switch("--fail-on-findings", "FAIL_ON_FINDINGS"),
-    ]
-    return _run_python_module("ms_data.audit.audit_field_completeness", *args)
-
-
 TASKS: dict[str, Callable[[], int]] = {
     "help": task_help,
-    "setup": task_setup,
     "format": task_format,
     "format-check": task_format_check,
     "lint": task_lint,
-    "test": task_test,
     "test-cov": task_test_cov,
     "validate": task_validate,
     "validate-strict": task_validate_strict,
-    "update": task_update,
     "normalize": task_normalize,
     "ci": task_ci,
     "scrape-index": task_scrape_index,
     "scrape-details": task_scrape_details,
-    "scrape-all": task_scrape_all,
     "custom-parts": task_custom_parts,
     "validate-custom-parts": task_validate_custom_parts,
     "detect-changed": task_detect_changed,
@@ -846,20 +657,14 @@ TASKS: dict[str, Callable[[], int]] = {
     "import-details": task_import_details,
     "labels": task_labels,
     "audit-labels": task_audit_labels,
-    "report-diff": task_report_diff,
     "provenance": task_provenance,
     "snapshot": task_snapshot,
     "restore-snapshot": task_restore_snapshot,
     "verify-snapshot-restore": task_verify_snapshot_restore,
     "audit-index": task_audit_index,
-    "rollback-guard": task_rollback_guard,
-    "audit-official-overrides": task_audit_official_overrides,
-    "audit-field-completeness": task_audit_field_completeness,
-    "notify-override-due": task_notify_override_due,
     "validate-official-overrides-schema": task_validate_official_overrides_schema,
     "validate-weapons": task_validate_weapons,
     "update-weapons": task_update_weapons,
-    "atwiki-quality-report": task_atwiki_quality_report,
     "validate-report-contract": task_validate_report_contract,
     "validate-generated-reports": task_validate_generated_reports,
 }

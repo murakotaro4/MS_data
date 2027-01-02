@@ -39,38 +39,6 @@ def _as_posix(value: str | Path) -> str:
     return value.as_posix() if isinstance(value, Path) else Path(value).as_posix()
 
 
-PATH_DEFAULTS = (
-    (paths.MSDATA, tasks.DEFAULT_MSDATA),
-    (paths.INDEX_JSON, tasks.DEFAULT_INDEX_OUT),
-    (paths.DETAILS_JSONL, tasks.DEFAULT_DETAILS_OUT),
-    (paths.DETAILS_JSON, tasks.DEFAULT_DETAILS_JSON),
-    (paths.HTML_CACHE_DIR, tasks.DEFAULT_HTML_DIR),
-    (paths.REPORTS_DIR, tasks.DEFAULT_REPORTS_DIR),
-    (paths.LABELS_RAW_JSONL, tasks.DEFAULT_LABELS_OUT),
-    (paths.OFFICIAL_OVERRIDES_DIR, tasks.DEFAULT_OVERRIDES_DIR),
-    (paths.OFFICIAL_OVERRIDES_SCHEMA, tasks.DEFAULT_OFFICIAL_OVERRIDES_SCHEMA),
-    (paths.REPORTS_MANIFEST, tasks.DEFAULT_REPORTS_MANIFEST),
-    (paths.REPORT_SCHEMAS_DIR, tasks.DEFAULT_REPORT_SCHEMA_DIR),
-    (paths.CHANGED_INDEX_JSON, tasks.DEFAULT_CHANGED_INDEX_OUT),
-    (paths.CHANGED_INDEX_META_JSON, tasks.DEFAULT_CHANGED_META_OUT),
-    (paths.DETAIL_FETCH_STATE_JSON, tasks.DEFAULT_DETAIL_FETCH_STATE),
-    (
-        paths.FIELD_COMPLETENESS_ALLOWLIST,
-        tasks.DEFAULT_FIELD_COMPLETENESS_ALLOWLIST,
-    ),
-    (paths.WEAPONS_JSON, tasks.DEFAULT_WEAPONS),
-    (paths.WEAPONS_SCHEMA, tasks.DEFAULT_WEAPONS_SCHEMA),
-)
-
-
-@pytest.mark.parametrize(("canonical", "task_default"), PATH_DEFAULTS)
-def test_tasks_path_defaults_are_posix_aliases(
-    canonical: Path, task_default: str
-) -> None:
-    assert isinstance(canonical, Path)
-    assert task_default == canonical.as_posix()
-
-
 @pytest.mark.parametrize(
     ("argv", "expected"),
     (
@@ -83,14 +51,6 @@ def test_tasks_path_defaults_are_posix_aliases(
         ),
         (
             ["details", "--in", "input.json"],
-            {
-                "out": paths.DETAILS_JSONL,
-                "detail_fetch_state_out": paths.DETAIL_FETCH_STATE_JSON,
-                "fetch_stats_out": paths.FETCH_STATS_JSON,
-            },
-        ),
-        (
-            ["all"],
             {
                 "out": paths.DETAILS_JSONL,
                 "detail_fetch_state_out": paths.DETAIL_FETCH_STATE_JSON,
@@ -325,7 +285,6 @@ def test_tasks_msdata_before_uses_paths_constant() -> None:
     "argv",
     (
         ["details", "--in", "input.json"],
-        ["all"],
         ["labels", "--in", "input.json"],
     ),
 )
@@ -400,6 +359,10 @@ def find_literal_repo_path_defaults(source: str, filename: str) -> list[str]:
             ):
                 check(node.args[2])
             elif (
+                isinstance(node.func, ast.Name)
+                and node.func.id in {"_env", "_env_str", "env_str"}
+                and len(node.args) >= 2
+            ) or (
                 isinstance(node.func, ast.Attribute)
                 and node.func.attr == "get"
                 and len(node.args) >= 2
@@ -460,6 +423,8 @@ def test_no_literal_repository_path_defaults_outside_core_paths() -> None:
         ('manifest["naming"].get("reports_root", "reports")', "reports"),
         ('def load(path: str = "msData.json") -> None:\n    pass\n', "msData.json"),
         ('DEFAULT_OUT = "data/custom_parts.json"', "data/custom_parts.json"),
+        ('_env("MSDATA", "msData.json")', "msData.json"),
+        ('env_str("INDEX_OUT", "cache/index.json")', "cache/index.json"),
     ],
 )
 def test_literal_path_default_checker_detects_fallbacks(
@@ -477,6 +442,7 @@ def test_literal_path_default_checker_detects_fallbacks(
         'ap.add_argument("--out", default=paths.INDEX_JSON.as_posix())',
         'getattr(args, "detail_fetch_state_out", paths.DETAIL_FETCH_STATE_JSON)',
         'getattr(args, "detail_fetch_state", "") or paths.DETAIL_FETCH_STATE_JSON',
+        '_env("MSDATA", paths.MSDATA)',
         'raise RuntimeError("cache/html がディレクトリではありません")',
         'head_ref.startswith("data/auto-update-")',
         'f.get("filename") == "msData.json"',

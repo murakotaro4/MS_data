@@ -79,28 +79,6 @@ def test_scrape_details_argv_order_with_flags(capture, monkeypatch):
     )
 
 
-def test_scrape_all_argv_has_no_input_and_shares_shape(capture):
-    assert tasks.task_scrape_all() == 0
-    module, args = capture[0]
-    assert module == tasks.SCRAPE_MODULE
-    assert args == (
-        "all",
-        "--out",
-        "cache/details.jsonl",
-        "--rate",
-        str(tasks.DEFAULT_RATE),
-        "--limit",
-        "0",
-        "--ttl",
-        tasks.DEFAULT_TTL,
-        "--detail-fetch-state-out",
-        "cache/detail_fetch_state.json",
-        "--overrides-dir",
-        "data/official_overrides",
-    )
-    assert "--changed-only" not in args
-
-
 def test_labels_argv_order(capture):
     assert tasks.task_labels() == 0
     assert capture[0][1] == (
@@ -136,24 +114,6 @@ def test_format_check_invokes_black_and_hints_fix_on_failure(
     monkeypatch.setattr(tasks, "_run_python_module", lambda *_args: 1)
     assert tasks.task_format_check() == 1
     assert "ms_data.tasks format" in capsys.readouterr().err
-
-
-def test_field_completeness_out_uses_report_out_convention(capture, monkeypatch):
-    monkeypatch.setenv("REPORT_DATE", "20260903")
-    monkeypatch.setenv("REPORTS_DIR", "custom_reports")
-
-    assert tasks.task_audit_field_completeness() == 0
-    module, args = capture[0]
-    assert module == "ms_data.audit.audit_field_completeness"
-    assert (
-        args[args.index("--out") + 1]
-        == "custom_reports/2026/09/field_completeness_20260903.md"
-    )
-
-    monkeypatch.setenv("FIELD_COMPLETENESS_OUT", "override.md")
-    assert tasks.task_audit_field_completeness() == 0
-    args = capture[1][1]
-    assert args[args.index("--out") + 1] == "override.md"
 
 
 def test_load_detect_changed_outputs_reports_invalid_shape(

@@ -26,6 +26,7 @@ from hypothesis.errors import InvalidArgument
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 import ms_data.scraping.scrape_msdata as sm
+from ms_data.scraping.fetch_state import is_detail_parse_failure
 
 from helpers import write_json
 
@@ -133,7 +134,7 @@ class ParseFailureStreakStateMachine(RuleBasedStateMachine):
             assert _outcome_of(entry) == self.last_outcome[url]
             # フラグは True か、キーごと無いかのどちらか
             assert entry.get("repeated_parse_failure", False) is self.expected_flag[url]
-            assert sm.is_detail_parse_failure(entry) is (
+            assert is_detail_parse_failure(entry) is (
                 self.last_outcome[url] in _PARSE_FAILURES
             )
 
@@ -141,7 +142,7 @@ class ParseFailureStreakStateMachine(RuleBasedStateMachine):
     def flag_requires_parse_failure(self) -> None:
         for entry in self.items.values():
             if "repeated_parse_failure" in entry:
-                assert sm.is_detail_parse_failure(entry)
+                assert is_detail_parse_failure(entry)
 
 
 ParseFailureStreakStateMachine.TestCase.settings = settings(
