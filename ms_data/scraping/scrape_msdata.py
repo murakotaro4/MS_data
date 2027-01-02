@@ -1,8 +1,37 @@
 #!/usr/bin/env python3
-"""バトオペ2 atwiki からモビルスーツ一覧と各機体ステータスを取得する CLI。
+"""
+バトオペ2 atwiki からモビルスーツ一覧と各機体ステータスをスクレイピングする CLI。
 
-サブコマンド: index / details / detect-changed / labels。
-解析・差分検出・取得状態の実装は同パッケージの各モジュールに委譲する。
+サブコマンド
+- index          : 一覧ページから (name, url, cost, 属性) を収集
+- details        : index出力を入力にし、各詳細ページからLVごとのステータスを抽出
+- detect-changed : 一覧の更新経過から再取得対象ページだけを抽出
+- labels         : 行見出しの揺らぎ監査用データを抽出
+
+実装は責務ごとに分かれている:
+- text_values      : 文字列・数値変換の小物（parse_ttl, to_int など）
+- index_page       : 一覧ページの HTML 解析
+- detail_page      : 詳細ページの HTML 解析（parse_details）
+- fullst           : 強化リストの解析と LV 間フォールバック
+- change_detection : 再取得対象の選定（select_changed_index_items）
+- fetch_state      : 取得状態・取得統計の永続化
+
+本モジュールは CLI（cmd_*）を提供する。
+
+使い方例
+- 一覧のみ:
+  uv run python -m ms_data.scraping.scrape_msdata index \
+      --url https://w.atwiki.jp/battle-operation2/pages/377.html \
+      --out cache/index.json
+- 詳細スクレイプ:
+  uv run python -m ms_data.scraping.scrape_msdata details \
+      --in cache/index.json \
+      --out cache/details.jsonl \
+      --rate 1.0
+
+注意
+- レート制限を守ってください（既定: 1 req/sec）。
+- 取得HTMLの構造は変わる可能性があります。
 """
 from __future__ import annotations
 
