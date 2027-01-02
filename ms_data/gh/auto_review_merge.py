@@ -15,7 +15,6 @@ from ms_data.gh.auto_review_markers import find_latest_bot_comment, stop_marker
 from ms_data.gh.auto_review_pr import (
     cmd_establish_baseline,
     cmd_resolve_target_pr,
-    fetch_resolved_review_comment_ids,
 )
 from ms_data.gh.auto_review_resume import cmd_resume
 from ms_data.gh.auto_review_wait import (
@@ -28,6 +27,7 @@ from ms_data.gh.auto_review_wait import (
 from ms_data.gh.gh_json import gh_api_json, run_gh
 from ms_data.gh.outputs import append_step_summary, write_github_output
 from ms_data.gh.pr_merge import MergeResult, merge_pull_request
+from ms_data.gh.review_threads import fetch_resolved_review_comment_ids
 
 
 def dispatch_post_merge_notify(
