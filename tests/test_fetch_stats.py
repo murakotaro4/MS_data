@@ -9,6 +9,7 @@ import pytest
 import ms_data.net.cache_http as cache_http
 import ms_data.scraping.scrape_msdata as sm
 from ms_data.net.cache_http import CacheConfig, CacheHTTP
+from ms_data.scraping.fetch_state import write_fetch_stats
 
 HTML = (
     "<html><title>T</title><table><tr><th></th><th>LV1</th></tr>"
@@ -118,14 +119,14 @@ def test_write_fetch_stats_merges_phases_and_totals(tmp_path: Path):
     path = tmp_path / "fetch_stats.json"
     started = datetime(2026, 6, 11, 9, 0, tzinfo=timezone.utc)
 
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "index",
         {"network_requests": 1, "status_200": 1, "body_bytes": 100},
         started_at=started,
         duration_seconds=1.5,
     )
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "details",
         {"network_requests": 10, "status_200": 9, "body_bytes": 900},
@@ -190,7 +191,7 @@ def test_write_fetch_stats_reset_discards_previous_run(tmp_path: Path):
     started = datetime(2026, 6, 11, 9, 0, tzinfo=timezone.utc)
 
     # 前回実行: index + details
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "index",
         {"network_requests": 1, "body_bytes": 100},
@@ -198,7 +199,7 @@ def test_write_fetch_stats_reset_discards_previous_run(tmp_path: Path):
         duration_seconds=1.0,
         reset=True,
     )
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "details",
         {"network_requests": 600, "body_bytes": 999999},
@@ -207,7 +208,7 @@ def test_write_fetch_stats_reset_discards_previous_run(tmp_path: Path):
     )
 
     # 今回実行: index のみ（details が走らないケース）。reset で前回分を破棄
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "index",
         {"network_requests": 1, "body_bytes": 200},
@@ -233,7 +234,7 @@ def test_write_fetch_stats_drops_non_dict_phase_entries(tmp_path: Path, broken):
         encoding="utf-8",
     )
 
-    sm.write_fetch_stats(
+    write_fetch_stats(
         path,
         "details",
         {"network_requests": 10},

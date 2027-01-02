@@ -1,41 +1,8 @@
 #!/usr/bin/env python3
-"""
-バトオペ2 atwiki からモビルスーツ一覧と各機体ステータスをスクレイピングする CLI。
+"""バトオペ2 atwiki からモビルスーツ一覧と各機体ステータスを取得する CLI。
 
-サブコマンド
-- index          : 一覧ページから (name, url, cost, 属性) を収集
-- details        : index出力を入力にし、各詳細ページからLVごとのステータスを抽出
-- all            : index → details まで一気通貫で実行
-- detect-changed : 一覧の更新経過から再取得対象ページだけを抽出
-- labels         : 行見出しの揺らぎ監査用データを抽出
-
-実装は責務ごとに分かれている:
-- text_values      : 文字列・数値変換の小物（parse_ttl, to_int など）
-- index_page       : 一覧ページの HTML 解析
-- detail_page      : 詳細ページの HTML 解析（parse_details）
-- fullst           : 強化リストの解析と LV 間フォールバック
-- change_detection : 再取得対象の選定（select_changed_index_items）
-- fetch_state      : 取得状態・取得統計の永続化
-
-本モジュールは CLI（cmd_*）と後方互換の re-export のみを持つ。
-
-使い方例
-- 一覧のみ:
-  uv run python -m ms_data.scraping.scrape_msdata index \
-      --url https://w.atwiki.jp/battle-operation2/pages/377.html \
-      --out cache/index.json
-- 詳細スクレイプ:
-  uv run python -m ms_data.scraping.scrape_msdata details \
-      --in cache/index.json \
-      --out cache/details.jsonl \
-      --rate 1.0
-- 一気通貫（出力JSONL）:
-  uv run python -m ms_data.scraping.scrape_msdata all \
-      --out cache/details.jsonl
-
-注意
-- レート制限を守ってください（既定: 1 req/sec）。
-- 取得HTMLの構造は変わる可能性があります。
+サブコマンド: index / details / detect-changed / labels。
+解析・差分検出・取得状態の実装は同パッケージの各モジュールに委譲する。
 """
 from __future__ import annotations
 
@@ -55,48 +22,23 @@ from bs4 import BeautifulSoup
 from ms_data.core import paths
 from ms_data.core.dates import JST
 from ms_data.core.env import parse_finite_float
-from ms_data.core.labels import apply_key_aliases, clean_text, normalize_row_label
+from ms_data.core.labels import apply_key_aliases
 from ms_data.core.ms_names import normalize_ms_base_name, normalize_ms_name
-from ms_data.core.paths import OFFICIAL_OVERRIDES_DIR
 from ms_data.net import browser_rendering
 from ms_data.net.cache_http import CacheConfig, CacheHTTP
 from ms_data.net.client import get_scraper_client
 from ms_data.pipeline import update_msdata
 from ms_data.pipeline.override_review import due_base_names, include_due_items
+from ms_data.scraping import defaults, detail_page, fetch_state
 from ms_data.scraping.change_detection import (
     find_latest_provenance,
     load_msdata_base_index,
     select_changed_index_items,
 )
-from ms_data.scraping.defaults import (
-    DEFAULT_CLI_RATE,
-    DEFAULT_TTL,
-    INDEX_FETCH_RETRIES,
-    INDEX_RETRY_WAIT_SECONDS,
-    INDEX_URL,
-)
-from ms_data.scraping.detail_page import (
-    extract_row_labels,
-    filter_complete_records,
-    find_detail_table,
-    parse_details,
-)
-from ms_data.scraping.fetch_state import (
-    is_detail_parse_failure,
-    load_detail_fetch_state,
-    remember_detail_fetch,
-    remember_detail_fetch_failure,
-    write_detail_fetch_state,
-    write_fetch_stats,
-)
+from ms_data.scraping.defaults import INDEX_URL
+from ms_data.scraping.detail_page import parse_details
 from ms_data.scraping.index_page import parse_index
-
-# この facade がサポートする公開面（テスト・CLI が参照する名前）
-# 動的参照やリポジトリ外の互換は保証しない。
-from ms_data.scraping.text_values import (
-    parse_iso_datetime,
-    parse_ttl,
-)
+from ms_data.scraping.text_values import parse_iso_datetime, parse_ttl
 
 
 def get_client(timeout: float = 30.0) -> httpx.Client:
@@ -111,7 +53,7 @@ def _build_cache(args: argparse.Namespace, *, rate: float | None = None) -> Cach
     ため、必ずモジュール global 経由で参照すること。
     """
     cfg = CacheConfig(
-        ttl_seconds=parse_ttl(getattr(args, "ttl", DEFAULT_TTL)),
+        ttl_seconds=parse_ttl(getattr(args, "ttl", defaults.DEFAULT_TTL)),
         no_network=getattr(args, "no_network", False),
         force=getattr(args, "force", False),
         # レート制限は実際のネットワーク取得時のみ適用（キャッシュヒットは待機しない）
@@ -122,9 +64,19 @@ def _build_cache(args: argparse.Namespace, *, rate: float | None = None) -> Cach
     return CacheHTTP(get_client(), cfg, fallback=browser_rendering.from_env())
 
 
-# ===============
-# CLI
-# ===============
+def _load_index_array(path: Path) -> list[Any] | None:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, list):
+        print("ERROR: input must be a JSON array", file=sys.stderr)
+        return None
+    return data
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def cmd_index(args: argparse.Namespace) -> int:
@@ -135,19 +87,15 @@ def cmd_index(args: argparse.Namespace) -> int:
     t_start = time.monotonic()
     text, _meta = cache.get(
         url,
-        retries=INDEX_FETCH_RETRIES,
-        retry_wait_seconds=INDEX_RETRY_WAIT_SECONDS,
+        retries=defaults.INDEX_FETCH_RETRIES,
+        retry_wait_seconds=defaults.INDEX_RETRY_WAIT_SECONDS,
     )
     items = parse_index(text)
     out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    with out.open("w", encoding="utf-8") as f:
-        json.dump(items, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    stats_out = getattr(args, "fetch_stats_out", "")
-    if stats_out:
+    _write_json(out, items)
+    if stats_out := getattr(args, "fetch_stats_out", ""):
         # index は実行の先頭フェーズなので前回実行分をリセットする
-        write_fetch_stats(
+        fetch_state.write_fetch_stats(
             Path(stats_out),
             "index",
             cache.stats,
@@ -186,10 +134,8 @@ def _merge_index_fields(rec: dict[str, Any], item: dict[str, Any]) -> dict[str, 
 
 def cmd_details(args: argparse.Namespace) -> int:
     """index 出力の各 URL から詳細を取得し、LV ごとのレコードを JSONL 出力する。"""
-    src = Path(args.input)
-    data = json.loads(src.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        print("ERROR: input must be a JSON array", file=sys.stderr)
+    data = _load_index_array(Path(args.input))
+    if data is None:
         return 2
 
     out = Path(args.out)
@@ -198,13 +144,15 @@ def cmd_details(args: argparse.Namespace) -> int:
     detail_state_path = Path(
         getattr(args, "detail_fetch_state_out", "") or paths.DETAIL_FETCH_STATE_JSON
     )
-    detail_state = load_detail_fetch_state(detail_state_path)
+    detail_state = fetch_state.load_detail_fetch_state(detail_state_path)
     parse_failures_before_run = {
-        url for url, entry in detail_state.items() if is_detail_parse_failure(entry)
+        url
+        for url, entry in detail_state.items()
+        if fetch_state.is_detail_parse_failure(entry)
     }
     run_started_at = datetime.now(timezone.utc)
     t_start = time.monotonic()
-    overrides_dir = Path(getattr(args, "overrides_dir", OFFICIAL_OVERRIDES_DIR))
+    overrides_dir = Path(getattr(args, "overrides_dir", paths.OFFICIAL_OVERRIDES_DIR))
     overrides = update_msdata.load_official_overrides(overrides_dir)
     due = due_base_names(overrides_dir, run_started_at.astimezone(JST).date())
     written = 0
@@ -234,7 +182,7 @@ def cmd_details(args: argparse.Namespace) -> int:
                     and getattr(args, "changed_only", False)
                     and not _meta.get("semantic_changed", False)
                 ):
-                    remember_detail_fetch(
+                    fetch_state.remember_detail_fetch(
                         detail_state, url, item, _meta, run_started_at
                     )
                     detail_state[url]["parse_status"] = "skipped"
@@ -245,7 +193,7 @@ def cmd_details(args: argparse.Namespace) -> int:
                     else parse_details(text)
                 )
                 per_level = (
-                    filter_complete_records(parsed_levels)
+                    detail_page.filter_complete_records(parsed_levels)
                     if expiry_review
                     else parsed_levels
                 )
@@ -260,10 +208,11 @@ def cmd_details(args: argparse.Namespace) -> int:
                         }
                 for rec in per_level.values():
                     merged = _merge_index_fields(rec, item)
-                    f.write(json.dumps(merged, ensure_ascii=False))
-                    f.write("\n")
+                    f.write(json.dumps(merged, ensure_ascii=False) + "\n")
                     written += 1
-                remember_detail_fetch(detail_state, url, item, _meta, run_started_at)
+                fetch_state.remember_detail_fetch(
+                    detail_state, url, item, _meta, run_started_at
+                )
                 detail_state[url].update(
                     parse_status="parsed" if parsed_levels else "failed",
                     override_values=override_values,
@@ -272,7 +221,7 @@ def cmd_details(args: argparse.Namespace) -> int:
                     content_sha256=_meta.get("content_sha256"),
                 )
             except Exception as e:
-                remember_detail_fetch_failure(
+                fetch_state.remember_detail_fetch_failure(
                     detail_state, url, item, e, run_started_at
                 )
                 detail_state[url].update(
@@ -283,16 +232,18 @@ def cmd_details(args: argparse.Namespace) -> int:
                 )
                 print(f"WARN: failed {url}: {e}", file=sys.stderr)
             entry = detail_state[url]
-            if url in parse_failures_before_run and is_detail_parse_failure(entry):
+            if (
+                url in parse_failures_before_run
+                and fetch_state.is_detail_parse_failure(entry)
+            ):
                 entry["repeated_parse_failure"] = True
             if args.limit and written >= args.limit:
                 break
-    write_detail_fetch_state(
+    fetch_state.write_detail_fetch_state(
         detail_state_path, detail_state, datetime.now(timezone.utc), run_started_at
     )
-    stats_out = getattr(args, "fetch_stats_out", "")
-    if stats_out:
-        write_fetch_stats(
+    if stats_out := getattr(args, "fetch_stats_out", ""):
+        fetch_state.write_fetch_stats(
             Path(stats_out),
             "details",
             cache.stats,
@@ -303,61 +254,11 @@ def cmd_details(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_all(args: argparse.Namespace) -> int:
-    """index → details を連続実行する。"""
-    tmp_index = paths.INDEX_JSON
-    tmp_index.parent.mkdir(parents=True, exist_ok=True)
-    # index
-    cache = _build_cache(args)
-    started_at = datetime.now(timezone.utc)
-    t_start = time.monotonic()
-    text, _meta = cache.get(
-        INDEX_URL,
-        retries=INDEX_FETCH_RETRIES,
-        retry_wait_seconds=INDEX_RETRY_WAIT_SECONDS,
-    )
-    items = parse_index(text)
-    tmp_index.write_text(
-        json.dumps(items, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    fetch_stats_out = getattr(args, "fetch_stats_out", "")
-    if fetch_stats_out:
-        # index は実行の先頭フェーズなので前回実行分をリセットする
-        write_fetch_stats(
-            Path(fetch_stats_out),
-            "index",
-            cache.stats,
-            started_at=started_at,
-            duration_seconds=time.monotonic() - t_start,
-            reset=True,
-        )
-    # details
-    dargs = argparse.Namespace(
-        input=str(tmp_index),
-        out=args.out,
-        rate=args.rate,
-        limit=args.limit,
-        ttl=getattr(args, "ttl", DEFAULT_TTL),
-        no_network=getattr(args, "no_network", False),
-        force=getattr(args, "force", False),
-        changed_only=getattr(args, "changed_only", False),
-        detail_fetch_state_out=getattr(
-            args,
-            "detail_fetch_state_out",
-            paths.DETAIL_FETCH_STATE_JSON.as_posix(),
-        ),
-        fetch_stats_out=fetch_stats_out,
-        overrides_dir=getattr(args, "overrides_dir", OFFICIAL_OVERRIDES_DIR),
-    )
-    return cmd_details(dargs)
-
-
 def cmd_detect_changed(args: argparse.Namespace) -> int:
     """一覧の更新経過と前回実行の記録から、再取得対象ページだけを抽出する。"""
     index_path = Path(args.input)
-    data = json.loads(index_path.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        print("ERROR: input must be a JSON array", file=sys.stderr)
+    data = _load_index_array(index_path)
+    if data is None:
         return 2
 
     previous_path: Path | None = None
@@ -405,7 +306,7 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
             raise ValueError(f"stale_detail_days out of range: {stale_detail_days!r}")
         stale_detail_seconds = int(seconds)
     if stale_detail_days is not None or revalidate:
-        detail_fetch_state = load_detail_fetch_state(
+        detail_fetch_state = fetch_state.load_detail_fetch_state(
             Path(
                 getattr(args, "detail_fetch_state", "") or paths.DETAIL_FETCH_STATE_JSON
             )
@@ -428,7 +329,7 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
         data,
         selected,
         meta,
-        Path(getattr(args, "overrides_dir", OFFICIAL_OVERRIDES_DIR)),
+        Path(getattr(args, "overrides_dir", paths.OFFICIAL_OVERRIDES_DIR)),
         now.astimezone(JST).date(),
     )
     meta["generated_at"] = (
@@ -438,19 +339,8 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
     meta["source_index_path"] = str(index_path)
     meta["previous_provenance_path"] = str(previous_path) if previous_path else None
 
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(
-        json.dumps(selected, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-
-    meta_path = Path(args.meta_out)
-    meta_path.parent.mkdir(parents=True, exist_ok=True)
-    meta_path.write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
+    _write_json(Path(args.out), selected)
+    _write_json(Path(args.meta_out), meta)
 
     print(
         "detect-changed: "
@@ -462,10 +352,8 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
 
 def cmd_labels(args: argparse.Namespace) -> int:
     """ラベル監査用に各詳細ページの行見出し（raw / normalized）を抽出する。"""
-    src = Path(args.input)
-    data = json.loads(src.read_text(encoding="utf-8"))
-    if not isinstance(data, list):
-        print("ERROR: input must be a JSON array", file=sys.stderr)
+    data = _load_index_array(Path(args.input))
+    if data is None:
         return 2
     cache = _build_cache(args, rate=args.rate)
     out = Path(args.out)
@@ -480,8 +368,8 @@ def cmd_labels(args: argparse.Namespace) -> int:
                 text, meta = cache.get(url)
                 soup = BeautifulSoup(text, "lxml")
                 # ステータス表の検出ロジックは parse_details と同じ方針
-                _tbl_div, table = find_detail_table(soup)
-                raw_labels, normalized_labels = extract_row_labels(table)
+                _tbl_div, table = detail_page.find_detail_table(soup)
+                raw_labels, normalized_labels = detail_page.extract_row_labels(table)
                 row = {
                     "url": url,
                     "title": soup.title.get_text(" ") if soup.title else "",
@@ -490,8 +378,7 @@ def cmd_labels(args: argparse.Namespace) -> int:
                     "normalized_labels": normalized_labels,
                     "content_sha256": meta.get("content_sha256"),
                 }
-                f.write(json.dumps(row, ensure_ascii=False))
-                f.write("\n")
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
                 written += 1
             except Exception as e:
                 print(f"WARN: labels failed {url}: {e}", file=sys.stderr)
@@ -499,6 +386,35 @@ def cmd_labels(args: argparse.Namespace) -> int:
                 break
     print(f"labels: wrote {written} pages -> {out}")
     return 0
+
+
+def _add_cache_args(
+    parser: argparse.ArgumentParser,
+    *,
+    with_rate: bool = False,
+    with_fetch_stats: bool = False,
+) -> None:
+    """キャッシュ取得・ネットワーク制御の共通引数を追加する。"""
+    if with_rate:
+        parser.add_argument(
+            "--rate", type=float, default=defaults.DEFAULT_CLI_RATE, help="req/sec"
+        )
+        parser.add_argument(
+            "--limit", type=int, default=0, help="最大レコード数（0=制限なし）"
+        )
+    parser.add_argument(
+        "--ttl",
+        default=defaults.DEFAULT_TTL,
+        help="キャッシュTTL（例: 7d, 72h, 3600s）",
+    )
+    parser.add_argument("--no-network", action="store_true")
+    parser.add_argument("--force", action="store_true")
+    if with_fetch_stats:
+        parser.add_argument(
+            "--fetch-stats-out",
+            default=paths.FETCH_STATS_JSON.as_posix(),
+            help="ネットワーク取得統計の出力先（空文字で無効化）",
+        )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -510,16 +426,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_idx.add_argument("--url", default=INDEX_URL)
     p_idx.add_argument("--out", default=paths.INDEX_JSON.as_posix())
-    p_idx.add_argument(
-        "--ttl", default=DEFAULT_TTL, help="キャッシュTTL（例: 7d, 72h, 3600s）"
-    )
-    p_idx.add_argument("--no-network", action="store_true")
-    p_idx.add_argument("--force", action="store_true")
-    p_idx.add_argument(
-        "--fetch-stats-out",
-        default=paths.FETCH_STATS_JSON.as_posix(),
-        help="ネットワーク取得統計の出力先（空文字で無効化）",
-    )
+    _add_cache_args(p_idx, with_fetch_stats=True)
     p_idx.set_defaults(func=cmd_index)
 
     p_det = sub.add_parser(
@@ -527,13 +434,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_det.add_argument("--in", dest="input", required=True)
     p_det.add_argument("--out", default=paths.DETAILS_JSONL.as_posix())
-    p_det.add_argument("--rate", type=float, default=DEFAULT_CLI_RATE, help="req/sec")
-    p_det.add_argument(
-        "--limit", type=int, default=0, help="最大レコード数（0=制限なし）"
-    )
-    p_det.add_argument("--ttl", default=DEFAULT_TTL, help="キャッシュTTL")
-    p_det.add_argument("--no-network", action="store_true")
-    p_det.add_argument("--force", action="store_true")
+    _add_cache_args(p_det, with_rate=True, with_fetch_stats=True)
     p_det.add_argument(
         "--detail-fetch-state-out", default=paths.DETAIL_FETCH_STATE_JSON.as_posix()
     )
@@ -543,35 +444,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="セマンティック変化がないページをスキップ（コメント等の更新は無視）",
     )
     p_det.add_argument(
-        "--fetch-stats-out",
-        default=paths.FETCH_STATS_JSON.as_posix(),
-        help="ネットワーク取得統計の出力先（空文字で無効化）",
+        "--overrides-dir", type=Path, default=paths.OFFICIAL_OVERRIDES_DIR
     )
-    p_det.add_argument("--overrides-dir", type=Path, default=OFFICIAL_OVERRIDES_DIR)
     p_det.set_defaults(func=cmd_details)
-
-    p_all = sub.add_parser("all", help="index→details を連続実行")
-    p_all.add_argument("--out", default=paths.DETAILS_JSONL.as_posix())
-    p_all.add_argument("--rate", type=float, default=DEFAULT_CLI_RATE)
-    p_all.add_argument("--limit", type=int, default=0)
-    p_all.add_argument("--ttl", default=DEFAULT_TTL)
-    p_all.add_argument("--no-network", action="store_true")
-    p_all.add_argument("--force", action="store_true")
-    p_all.add_argument(
-        "--detail-fetch-state-out", default=paths.DETAIL_FETCH_STATE_JSON.as_posix()
-    )
-    p_all.add_argument(
-        "--changed-only",
-        action="store_true",
-        help="セマンティック変化がないページをスキップ（details と同じ挙動）",
-    )
-    p_all.add_argument(
-        "--fetch-stats-out",
-        default=paths.FETCH_STATS_JSON.as_posix(),
-        help="ネットワーク取得統計の出力先（空文字で無効化）",
-    )
-    p_all.add_argument("--overrides-dir", type=Path, default=OFFICIAL_OVERRIDES_DIR)
-    p_all.set_defaults(func=cmd_all)
 
     p_detect = sub.add_parser(
         "detect-changed",
@@ -598,7 +473,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="一覧の更新経過と前回取得時刻を直接比較して再取得対象を選ぶ（週次再検証）",
     )
     p_detect.add_argument("--now", default="")
-    p_detect.add_argument("--overrides-dir", type=Path, default=OFFICIAL_OVERRIDES_DIR)
+    p_detect.add_argument(
+        "--overrides-dir", type=Path, default=paths.OFFICIAL_OVERRIDES_DIR
+    )
     p_detect.set_defaults(func=cmd_detect_changed)
 
     p_lbl = sub.add_parser(
@@ -606,11 +483,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_lbl.add_argument("--in", dest="input", required=True)
     p_lbl.add_argument("--out", default=paths.LABELS_RAW_JSONL.as_posix())
-    p_lbl.add_argument("--rate", type=float, default=DEFAULT_CLI_RATE, help="req/sec")
-    p_lbl.add_argument("--limit", type=int, default=0)
-    p_lbl.add_argument("--ttl", default=DEFAULT_TTL)
-    p_lbl.add_argument("--no-network", action="store_true")
-    p_lbl.add_argument("--force", action="store_true")
+    _add_cache_args(p_lbl, with_rate=True)
     p_lbl.set_defaults(func=cmd_labels)
 
     return ap
