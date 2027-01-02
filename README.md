@@ -155,6 +155,6 @@ uv sync --dev
 
 フォーマット/リント/テストは `uv run black .` / `uv run ruff check .` / `uv run pytest -q`。コミットは Conventional Commits（日本語、`data:` はデータのみ変更）。取得時はレート制限（既定 2 req/sec）を守ること。
 
-仕様・抽出ルールとレビュー条件は [AGENTS.md](AGENTS.md)、Actions の実行条件と例外は[運用詳細](docs/automation_overview.md#運用詳細)を参照してください。
+作業規約とレビュー条件は [AGENTS.md](AGENTS.md)、取得・抽出の仕様は [docs/scraping.md](docs/scraping.md)、Actions の実行条件と例外は[運用詳細](docs/automation_overview.md#運用詳細)を参照してください。
 
 仕様や挙動を変更する場合は、実装より先に既存の正本へ目的・期待動作・影響範囲・検証計画を反映します。未実装の計画は現行動作と区別し、実装・検証後に文書と整合させます。通常の日次データ更新や挙動を変えない軽微な修正の扱いは、[ドキュメント先行ルール](AGENTS.md#仕様挙動変更時のドキュメント先行)を参照してください。

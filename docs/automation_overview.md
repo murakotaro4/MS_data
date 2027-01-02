@@ -1,7 +1,7 @@
 # 自動化・検証フロー全体マップ
 
 本リポジトリで稼働している自動化（GitHub Actions・Claude Code 定期ルーティン・GitHub Codex）と、品質検証基盤の全体像をまとめた俯瞰マップです。  
-作業規約とレビュー条件は [AGENTS.md](../AGENTS.md)、各ワークフローの実行条件・例外と復旧手順は[運用詳細](#運用詳細)を参照してください。
+作業規約とレビュー条件は [AGENTS.md](../AGENTS.md)、取得・抽出の仕様は[取得・抽出仕様](scraping.md)、各ワークフローの実行条件・例外と復旧手順は[運用詳細](#運用詳細)を参照してください。
 
 ---
 
@@ -69,8 +69,11 @@ flowchart LR
   - `tests/test_invariants_review_and_approval.py`: レビューゲート・CI 承認の安全性・非 Codex 無影響性
   - `tests/test_invariants_rollbacks_and_overrides.py`: 公式オーバーライドの冪等性・非破壊性・巻き戻り保護の健全性
   - `tests/test_invariants_diff_model.py`: 差分サマリ・詳細・`fullst` 比較の保存則と整合性
+  - `tests/test_invariants_weapons_update.py`: 兵装一覧の差し替え更新
+  - `tests/test_invariants_environment_speed.py`: 環境別の通常スピードの対応付け
 - **状態遷移モデルのステートフル検証（`RuleBasedStateMachine`）**:
   - `tests/test_invariants_merge_state_machine.py`: 自動レビュー〜CI 承認〜マージのランダム遷移で、未通過マージ禁止・非信頼 PR 承認禁止・二重マージ禁止・正当経路の到達性を検証
+  - `tests/test_invariants_parse_failure_streak.py`: 詳細ページの解析失敗の連続判定（`repeated_parse_failure`）について、実行をまたぐ付与・リセット・対象外 URL の記録維持を検証
 - **ユニット・回帰・ワークフロー契約テスト**: `tests/test_*.py`（カバレッジ下限は `pyproject.toml` で管理）
 
 ## 運用詳細
@@ -93,6 +96,16 @@ flowchart LR
 - PRラベル: 自動更新 PR には `data-update` / `rollback-guard` / `official-overrides` / `atwiki-quality` を付与。ラベル名・説明・色の SSOT は `ms_data/gh/repo_labels.py`（`uv run python -m ms_data.gh.repo_labels <names...>` で冪等作成、Issue 通知モジュールも同定義を参照）。
 - reports 運用SSOT: 命名規約・分類・保持方針は `reports_manifest.json` が正。契約検証は `uv run python -m ms_data.validation.validate_report_contract`、生成物検証は `uv run python -m ms_data.tasks validate-generated-reports`。
 - 手動更新レポート: 手動でデータ更新した場合は `reports/YYYY/MM/msdata_update_YYYYMMDD.md` を `reports/msdata_update_template.md` に沿って作成（新規追加機体は主要パラメータを網羅、既存更新は変更前後の値を明記）。
+
+### Codex レビューの依頼と完了判定
+
+- 依頼の流れ: 対象 PR か確認 → 最新 HEAD に Codex レビューが実行中（👀）または完了済みでないか確認 → どちらもない場合に `@codex review` を投稿 → 指摘に対応 → 新 HEAD のレビュー結果と必要 CI を確認 → 承認された範囲でマージ。
+- レビュー対象の HEAD は、Review Summary の Commit 列か受領コメントの `Reviewed commit` が現 HEAD と一致するかで判断する。インライン指摘の `commit_id` は push 後に新 HEAD へ付け替えられるため（[持ち越し指摘](#レビュー停止と翌朝の再開)）、`original_commit_id` が旧 HEAD の未解決指摘があっても、現 HEAD のレビュー完了とはみなさない。
+- Codex のサマリーだけが届いた場合、自動判定では [構造化データ](#レビュー停止と翌朝の再開) で現 HEAD の完全な SHA とコードレビュー完了・指摘なしを確認する。見出しやリアクションだけではマージしない。未解決の有効な指摘と同一 HEAD の CI は別に確認する。
+- 必要なレビューは回数を制限しない（新 HEAD への再依頼、無応答・失敗時の再依頼を含む）。ただし、同じ HEAD でレビューが実行中のときと、すでに完了していて変更がないときは依頼を重ねない。Draft→Ready の往復、空コミット、workflow 再実行をレビュー再起動の目的で使わない。
+- 無応答時は実行中・完了・失敗の表示を確認してから再依頼し、PR に理由を残す。失敗・利用量不足で進められない場合は停止して本人に伝え、レビューや CI を省略してマージしない。
+- 対象は本リポジトリで本人が依頼・承認した PR に限る。Codex 側の対象リポジトリ・Review trigger・利用量の設定は Codex の設定画面で管理し、AGENTS.md や本書の文言をアクセス制御とみなさない。
+- データ自動更新 PR（`data/auto-update-*`）は[auto review / resume の手順](#レビュー停止と翌朝の再開)（対象選定・マーカーによる投稿抑止・既定 3 試行）をそのまま使う。コード変更が混ざった PR はデータ更新扱いにしない。
 
 ### レビュー停止と翌朝の再開
 

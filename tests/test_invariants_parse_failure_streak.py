@@ -1,7 +1,7 @@
 """詳細ページの解析失敗の連続判定（repeated_parse_failure）の状態遷移検証。
 
 実コード（scrape_msdata の details）を、取得と解析だけ差し替えて何回も続けて実行し、
-URL ごとの取得記録が次の仕様（AGENTS.md「スクレイピングとデータ仕様」）を
+URL ごとの取得記録が次の仕様（docs/scraping.md「取得計測と解析失敗の記録」）を
 どの実行順でも満たすことを確かめる。
 
 - 前回の記録も今回の記録も解析失敗のときだけ `repeated_parse_failure` が付く

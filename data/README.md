@@ -25,4 +25,4 @@
 取得元の22を確認したため撤去しました（[Issue #319](https://github.com/murakotaro4/MS_data/issues/319)）。
 採用値22は通常取り込みで維持し、スロット異常の検査・保留は引き続き有効です。
 
-**通常は空（`.gitkeep` のみ）が正常です。** atwiki へ反映され次第 entry を撤去し、全 entry 撤去後はファイルごと削除する運用のためです。期限管理は各 entry の `review_after` / `remove_after` で行います。詳細は [AGENTS.md](../AGENTS.md) を参照してください。
+**通常は空（`.gitkeep` のみ）が正常です。** atwiki へ反映され次第 entry を撤去し、全 entry 撤去後はファイルごと削除する運用のためです。期限管理は各 entry の `review_after` / `remove_after` で行います。詳細は [公式補正の期限](../docs/automation_overview.md#公式補正の期限) を参照してください。
