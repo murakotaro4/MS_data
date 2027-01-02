@@ -1,6 +1,10 @@
 """JSONL→JSON配列変換（core.json_io）と import-details のテスト。"""
 
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
 
 from ms_data.core import task_runner
 from ms_data.core.json_io import convert_jsonl_to_json
@@ -18,13 +22,14 @@ def test_converts_jsonl_to_array(tmp_path, capsys):
     rc = convert_jsonl_to_json(src, out)
 
     assert rc == 0
-    raw = out.read_bytes()
     expected = json.dumps(
         [{"MS名": "ガンダム_LV1"}, {"MS名": "ジム_LV1"}],
         ensure_ascii=False,
         indent=2,
-    ).encode("utf-8")
-    assert raw == expected
+    )
+    raw = out.read_bytes()
+    assert raw == expected.replace("\n", os.linesep).encode("utf-8")
+    assert not raw.endswith((b"\n", b"\r"))
     assert "Converted 2 records" in capsys.readouterr().out
 
 
@@ -105,3 +110,42 @@ def test_import_details_stops_on_conversion_error(monkeypatch, tmp_path):
 
     assert update_fast.import_details() == 1
     assert calls == []
+
+
+def test_import_details_flushes_conversion_log_before_child_output(tmp_path):
+    src = tmp_path / "details.jsonl"
+    src.write_text('{"MS名": "ガンダム_LV1"}\n', encoding="utf-8")
+    out = tmp_path / "details.json"
+    log = tmp_path / "stdout.log"
+    script = (
+        "import subprocess, sys\n"
+        "from ms_data.core import task_runner\n"
+        "from ms_data.pipeline import update_fast\n"
+        "def fake_run(module, *args):\n"
+        "    return subprocess.run(\n"
+        "        [sys.executable, '-c', 'print(\"CHILD_OUT\")'], check=False\n"
+        "    ).returncode\n"
+        "task_runner.run_python_module = fake_run\n"
+        "raise SystemExit(update_fast.import_details())\n"
+    )
+    env = {
+        **os.environ,
+        "DETAILS_OUT": str(src),
+        "DETAILS_JSON": str(out),
+        "PYTHONUTF8": "1",
+    }
+    env.pop("PYTHONUNBUFFERED", None)
+    with log.open("wb") as fp:
+        res = subprocess.run(
+            [sys.executable, "-c", script],
+            cwd=Path(__file__).resolve().parents[1],
+            stdout=fp,
+            stderr=subprocess.PIPE,
+            env=env,
+            check=False,
+        )
+
+    assert res.returncode == 0
+    lines = log.read_text(encoding="utf-8").splitlines()
+    assert lines[0].startswith("Converted 1 records to ")
+    assert lines[1] == "CHILD_OUT"

@@ -76,7 +76,7 @@ def convert_jsonl_to_json(input_path: Path | str, output_path: Path | str) -> in
         dst.parent.mkdir(parents=True, exist_ok=True)
         with dst.open("w", encoding="utf-8") as f:
             json.dump(records, f, ensure_ascii=False, indent=2)
-        print(f"Converted {len(records)} records to {dst}")
+        print(f"Converted {len(records)} records to {dst}", flush=True)
         return 0
     except Exception as e:
         print(f"Error: ファイル書き込みエラー: {e}", file=sys.stderr)
