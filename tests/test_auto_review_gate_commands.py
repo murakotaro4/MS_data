@@ -2,7 +2,7 @@
 
 import json
 
-from ms_data.gh import auto_review_merge
+from ms_data.gh.auto_review_markers import stop_marker
 
 from auto_review_helpers import (
     BASELINE,
@@ -136,7 +136,7 @@ def test_cmd_record_stop_disconnected_message(fake_gh, tmp_path):
 
 
 def test_cmd_record_stop_findings_idempotent(fake_gh, tmp_path):
-    marker = auto_review_merge.stop_marker("codex_findings", "111", HEAD_SHA)
+    marker = stop_marker("codex_findings", "111", HEAD_SHA)
     fake_gh.responses["/issues/97/comments"] = [
         {
             "id": 42,

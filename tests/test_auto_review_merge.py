@@ -1,26 +1,30 @@
 import pytest
 
-from ms_data.gh.auto_review_merge import (
+from ms_data.gh.argtypes import (
     GITHUB_ACTIONS_BOT,
     ReviewDeps,
     _bool_text,
     _int_or_none,
-    _merge_and_notify,
     _positive_int,
-    build_auto_review_report,
-    fetch_resolved_review_comment_ids,
+)
+from ms_data.gh.auto_review_markers import (
     find_latest_bot_comment,
+    recovered_marker,
+    retry_marker,
+    review_marker,
+    stop_marker,
+)
+from ms_data.gh.auto_review_pr import (
+    fetch_resolved_review_comment_ids,
     jst_report_date,
     later_iso8601,
     latest_force_push_created_at,
-    recovered_marker,
-    resolve_source_run_id,
     resolve_target_pr,
-    retry_marker,
-    review_marker,
     select_resume_candidates,
-    stop_marker,
 )
+from ms_data.gh.auto_review_resume import _merge_and_notify
+from ms_data.gh.auto_review_wait import build_auto_review_report
+from ms_data.gh.pr_payload import source_run_id_from_body
 
 
 def test_jst_report_date_uses_workflow_run_created_at():
@@ -455,9 +459,11 @@ def test_merge_and_notify_raises_on_head_sha_mismatch():
         )
 
 
-def test_resolve_source_run_id_and_recovered_marker():
-    assert resolve_source_run_id("hello\nsource_run_id:26709410162\n") == "26709410162"
-    assert resolve_source_run_id("no marker") == ""
+def test_source_run_id_from_body_and_recovered_marker():
+    assert (
+        source_run_id_from_body("hello\nsource_run_id:26709410162\n") == "26709410162"
+    )
+    assert source_run_id_from_body("no marker") == ""
     assert (
         recovered_marker("555", "mergeoid", "111")
         == "<!-- auto-review-recovered run_id:555 merge_sha:mergeoid source_run_id:111 -->"

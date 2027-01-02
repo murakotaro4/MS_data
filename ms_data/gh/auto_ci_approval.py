@@ -2,16 +2,12 @@
 
 from __future__ import annotations
 
-import argparse
 import subprocess
 from datetime import datetime
-from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
 
 from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
 from ms_data.gh.gh_json import gh_api_json
-from ms_data.gh.outputs import write_github_output
 from ms_data.gh.pr_payload import (
     HEAD_REF_DATE_RE,
     base_ref,
@@ -96,7 +92,6 @@ def approve_and_wait_ci(
     sha: str,
     run: dict[str, Any],
     deps: ReviewDeps,
-    check_only: bool = False,
 ) -> str:
     """厳格な対象検証後に一度だけ承認し、最大15分CI成功を待つ。"""
     match = HEAD_REF_DATE_RE.fullmatch(ref)
@@ -155,8 +150,6 @@ def approve_and_wait_ci(
         fresh_pull = _get(f"repos/{repo}/pulls/{pr_number}", deps)
         if not _trusted_pull(fresh_pull, repo, ref, sha):
             return "head_sha_mismatch"
-        if check_only:
-            return ""
         print(f"Approving data PR CI: pr={pr_number} run_id={run_id}")
         try:
             deps.run_gh(["gh", "api", f"{endpoint}/approve", "-X", "POST"])
@@ -199,69 +192,3 @@ def _same_ci(run: Any, repo: str, ref: str, sha: str) -> bool:
         and ((run.get("repository") or {}).get("full_name") == repo)
         and ((run.get("actor") or {}).get("login") == GITHUB_ACTIONS_BOT)
     )
-
-
-def main(argv: list[str] | None = None, *, deps: ReviewDeps | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--run-id", required=True, type=int)
-    parser.add_argument("--check-only", action="store_true")
-    parser.add_argument("--github-output", type=Path, default=None)
-    args = parser.parse_args(argv)
-    if args.github_output is not None:
-        write_github_output(args.github_output, {"eligible": "false"})
-    deps = deps or ReviewDeps.default()
-    try:
-        run = _get(f"repos/{args.repo}/actions/runs/{args.run_id}", deps)
-        if not isinstance(run, dict) or run.get("id") != args.run_id:
-            return 1
-        ref, sha = (run.get("head_branch"), run.get("head_sha"))
-        if not isinstance(ref, str) or not isinstance(sha, str):
-            return 1
-        if not _same_ci(run, args.repo, ref, sha):
-            print("CI approval skipped: target is not a same-repository bot CI")
-            return 0
-        if (
-            run.get("status") != "completed"
-            or run.get("conclusion") != "action_required"
-        ):
-            print("CI approval skipped: run is no longer awaiting approval")
-            return 0
-        query = urlencode({"state": "open", "head": f"{args.repo.split('/')[0]}:{ref}"})
-        pulls = _get(f"repos/{args.repo}/pulls?{query}", deps, paginate=True)
-        if not isinstance(pulls, list):
-            return 1
-        targets = [p for p in pulls if _trusted_pull(p, args.repo, ref, sha)]
-        if len(targets) != 1 or type(targets[0].get("number")) is not int:
-            print("CI approval skipped: no unique eligible data PR")
-            return 0
-        reason = approve_and_wait_ci(
-            repo=args.repo,
-            pr_number=str(targets[0]["number"]),
-            ref=ref,
-            sha=sha,
-            run=run,
-            deps=deps,
-            check_only=args.check_only,
-        )
-        if args.check_only and args.github_output is not None:
-            write_github_output(
-                args.github_output, {"eligible": "true" if not reason else "false"}
-            )
-        print(
-            f"CI approval result: run_id={args.run_id} reason={reason or 'ci_success'}"
-        )
-        return 1 if reason else 0
-    except (
-        subprocess.CalledProcessError,
-        ValueError,
-        TypeError,
-        KeyError,
-        AttributeError,
-    ):
-        print("CI approval failed: could not validate GitHub API response")
-        return 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

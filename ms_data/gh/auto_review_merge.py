@@ -1,65 +1,24 @@
-"""auto review merge workflow の CLI 公開面。
-
-実装は責務別に分割し、本モジュールは後方互換の公開面と CLI 入口を維持する。
-"""
+"""auto review merge workflow の CLI エントリと GitHub 連携。"""
 
 from __future__ import annotations
 
 import argparse
 import os
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ms_data.core.dates import JST
-from ms_data.gh.argtypes import (
-    GITHUB_ACTIONS_BOT,
-    ReviewDeps,
-    _allowed_trigger_logins,
-    _bool_text,
-    _int_or_none,
-    _positive_int,
-)
+from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps, _bool_text
 from ms_data.gh.auto_review_gate import evaluate
-from ms_data.gh.auto_review_markers import (
-    find_latest_bot_comment,
-    recovered_marker,
-    resume_marker,
-    retry_marker,
-    review_marker,
-    stop_marker,
-)
+from ms_data.gh.auto_review_markers import find_latest_bot_comment, stop_marker
 from ms_data.gh.auto_review_pr import (
-    _head_ref,
-    _head_sha,
     cmd_establish_baseline,
     cmd_resolve_target_pr,
-    extract_codex_findings,
-    fetch_commit_committer_date,
     fetch_resolved_review_comment_ids,
-    github_run_url,
-    jst_report_date,
-    later_iso8601,
-    latest_force_push_created_at,
-    resolve_review_since,
-    resolve_source_run_id,
-    resolve_target_pr,
-    select_resume_candidates,
 )
-from ms_data.gh.auto_review_resume import (
-    _handle_resume_findings,
-    _merge_and_notify,
-    _metrics_has_findings,
-    _resume_wait_for_merge_ok,
-    cmd_resume,
-)
+from ms_data.gh.auto_review_resume import cmd_resume
 from ms_data.gh.auto_review_wait import (
-    _ensure_attempt_trigger,
-    _poll_for_response,
-    _write_wait_outputs,
-    build_auto_review_report,
     cmd_check_gate,
     cmd_export_findings,
     cmd_record_stop,
@@ -67,73 +26,8 @@ from ms_data.gh.auto_review_wait import (
     cmd_write_report,
 )
 from ms_data.gh.gh_json import gh_api_json, run_gh
-from ms_data.gh.notify_review_stop import notify_review_stop
 from ms_data.gh.outputs import append_step_summary, write_github_output
-from ms_data.gh.pr_merge import (
-    MergeResult,
-    _latest_head_ci_skip_reason,
-    merge_pull_request,
-)
-
-__all__ = [
-    "GITHUB_ACTIONS_BOT",
-    "JST",
-    "GitHubClient",
-    "MergeResult",
-    "ReviewDeps",
-    "_allowed_trigger_logins",
-    "_bool_text",
-    "_ensure_attempt_trigger",
-    "_handle_resume_findings",
-    "_head_ref",
-    "_head_sha",
-    "_int_or_none",
-    "_latest_head_ci_skip_reason",
-    "_merge_and_notify",
-    "_metrics_has_findings",
-    "_poll_for_response",
-    "_positive_int",
-    "_resume_wait_for_merge_ok",
-    "_write_wait_outputs",
-    "build_auto_review_report",
-    "build_parser",
-    "cmd_check_gate",
-    "cmd_establish_baseline",
-    "cmd_export_findings",
-    "cmd_merge",
-    "cmd_record_stop",
-    "cmd_resolve_target_pr",
-    "cmd_resume",
-    "cmd_wait_for_review",
-    "cmd_write_report",
-    "collect_review_metrics",
-    "dispatch_post_merge_notify",
-    "ensure_review_comment",
-    "extract_codex_findings",
-    "fetch_commit_committer_date",
-    "fetch_resolved_review_comment_ids",
-    "find_latest_bot_comment",
-    "github_run_url",
-    "jst_report_date",
-    "later_iso8601",
-    "latest_force_push_created_at",
-    "main",
-    "merge_pull_request",
-    "notify_review_stop",
-    "post_codex_trigger_comment",
-    "post_recovered_comment",
-    "recovered_marker",
-    "resolve_review_since",
-    "resolve_source_run_id",
-    "resolve_target_pr",
-    "resume_marker",
-    "retry_marker",
-    "review_marker",
-    "run_gh",
-    "select_resume_candidates",
-    "stop_marker",
-    "time",
-]
+from ms_data.gh.pr_merge import MergeResult, merge_pull_request
 
 
 def dispatch_post_merge_notify(
@@ -158,30 +52,6 @@ def dispatch_post_merge_notify(
             f"head_ref={head_ref}",
             "-f",
             f"source_run_id={source_run_id}",
-        ]
-    )
-
-
-def post_recovered_comment(
-    *,
-    repo: str,
-    pr_number: str,
-    run_id: str,
-    merge_commit_sha: str,
-    source_run_id: str,
-    deps: ReviewDeps,
-) -> None:
-    marker = recovered_marker(run_id, merge_commit_sha, source_run_id)
-    body = f"翌朝レスキューで自動マージしました。\n\n{marker}"
-    deps.run_gh(
-        [
-            "gh",
-            "api",
-            f"repos/{repo}/issues/{pr_number}/comments",
-            "-X",
-            "POST",
-            "-f",
-            f"body={body}",
         ]
     )
 
@@ -226,10 +96,7 @@ def _merge_failure_summary(result: MergeResult) -> list[str]:
 
 
 def cmd_merge(args: argparse.Namespace, deps: ReviewDeps) -> int:
-    """PR マージ、通知 dispatch、resume コメントを一つの契約で実行する。"""
-    if args.comment_marker not in ("", "recovered"):
-        raise ValueError(f"unsupported comment marker: {args.comment_marker!r}")
-
+    """PR マージと通知 dispatch を一つの契約で実行する。"""
     result = merge_pull_request(
         repo=args.repo,
         pr_number=args.pr_number,
@@ -286,15 +153,6 @@ def cmd_merge(args: argparse.Namespace, deps: ReviewDeps) -> int:
                 source_run_id=args.source_run_id,
                 deps=deps,
             )
-        if args.comment_marker:
-            post_recovered_comment(
-                repo=args.repo,
-                pr_number=args.pr_number,
-                run_id=args.run_id,
-                merge_commit_sha=result.merge_commit_sha,
-                source_run_id=args.source_run_id,
-                deps=deps,
-            )
     except Exception as error:
         append_step_summary(
             [
@@ -347,13 +205,6 @@ class GitHubClient:
 
     def issue_comment(self, comment_id: str) -> dict[str, Any]:
         return self.api_json(f"repos/{self.repo}/issues/comments/{comment_id}")
-
-    def issue_timeline(self, pr_number: str) -> list[dict[str, Any]]:
-        return self.api_json(
-            f"repos/{self.repo}/issues/{pr_number}/timeline",
-            paginate=True,
-            headers=["Accept: application/vnd.github+json"],
-        )
 
     def resolved_review_comment_ids(self, pr_number: str) -> set[str]:
         """解決済みレビュースレッドに属するコメント ID を返す。"""
@@ -532,7 +383,6 @@ def build_parser() -> argparse.ArgumentParser:
     merge.add_argument(
         "--dispatch-notify", type=_bool_text, nargs="?", const=True, default=True
     )
-    merge.add_argument("--comment-marker", choices=("", "recovered"), default="")
     merge.add_argument("--run-id", default="")
     merge.set_defaults(func=cmd_merge)
 

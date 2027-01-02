@@ -4,13 +4,12 @@ import json
 from types import SimpleNamespace
 
 from ms_data.gh import auto_review_merge, gh_json
+from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT
+from ms_data.gh.auto_review_markers import retry_marker, review_marker
 from ms_data.gh.auto_review_merge import (
-    GITHUB_ACTIONS_BOT,
     GitHubClient,
     collect_review_metrics,
     ensure_review_comment,
-    retry_marker,
-    review_marker,
 )
 
 from auto_review_helpers import (

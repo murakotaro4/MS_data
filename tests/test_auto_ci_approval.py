@@ -8,53 +8,12 @@ from dataclasses import replace
 import pytest
 
 from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_ci_approval import approve_and_wait_ci, main
-from ms_data.gh.auto_review_merge import merge_pull_request
+from ms_data.gh.auto_ci_approval import approve_and_wait_ci
+from ms_data.gh.pr_merge import merge_pull_request
 
 REF = "data/auto-update-20261016"
 SHA = "a" * 40
 REPO = "owner/repo"
-
-
-@pytest.mark.parametrize("eligible", [True, False])
-def test_preflight_has_no_mutations_and_reports_eligibility(
-    fake_time, tmp_path, eligible
-):
-    data, deps, calls = scenario(fake_time)
-    if not eligible:
-        data["files"][0]["filename"] = "ms_data/tasks.py"
-    output = tmp_path / "output"
-    main(
-        [
-            "--repo",
-            REPO,
-            "--run-id",
-            "456",
-            "--check-only",
-            "--github-output",
-            str(output),
-        ],
-        deps=deps,
-    )
-    assert (
-        output.read_text(encoding="utf-8").splitlines()[-1]
-        == f"eligible={str(eligible).lower()}"
-    )
-    assert not any("POST" in call or call[1:3] == ["pr", "merge"] for call in calls)
-
-
-def test_cli_approves_only_eligible_run(fake_time):
-    data, deps, calls = scenario(fake_time)
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 0
-    assert sum(call[2].endswith("/approve") for call in calls) == 1
-    assert not any(call[1:3] == ["pr", "merge"] for call in calls)
-
-
-def test_cli_ignores_already_successful_ci(fake_time):
-    data, deps, calls = scenario(fake_time)
-    data["run"]["conclusion"] = "success"
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 0
-    assert len(calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -381,29 +340,8 @@ def test_approve_rejects_unexpected_source_or_ci_state(fake_time, kind, reason):
     )
 
 
-def test_cli_returns_1_when_run_id_or_ref_is_invalid(fake_time):
-    data, deps, _ = scenario(fake_time)
-    data["response_id"] = 789
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 1
-    data, deps, _ = scenario(fake_time)
-    data["run"]["head_branch"] = None
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 1
-
-
-def test_cli_skips_non_bot_ci_and_ambiguous_pull(fake_time, capsys):
-    data, deps, _ = scenario(fake_time)
-    data["run"]["actor"]["login"] = "someone"
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 0
-    assert "not a same-repository bot CI" in capsys.readouterr().out
+def test_approve_returns_ci_unavailable_on_malformed_api_response(fake_time):
     data, deps, calls = scenario(fake_time)
-    data["pull"]["user"]["login"] = "someone"
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 0
-    assert "no unique eligible data PR" in capsys.readouterr().out
+    deps = replace(deps, run_gh=lambda _args: "{")
+    assert approve(data, deps) == "ci_unavailable"
     assert not any(call[2].endswith("/approve") for call in calls)
-
-
-def test_cli_returns_1_on_malformed_api_response(fake_time, capsys):
-    _, deps, _ = scenario(fake_time)
-    deps = replace(deps, run_gh=lambda args: "[1]" if "/pulls?" in args[2] else "{")
-    assert main(["--repo", REPO, "--run-id", "456"], deps=deps) == 1
-    assert "could not validate" in capsys.readouterr().out

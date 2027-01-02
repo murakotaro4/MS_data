@@ -8,11 +8,9 @@ import sys
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 from ms_data.gh import issue_upsert
 from ms_data.gh.gh_json import GhRunner, run_gh
-from ms_data.gh.issue_upsert import DuplicateIssue, IssueRaceResolution
 from ms_data.gh.repo_labels import LABEL_SPECS
 from ms_data.notify import send_gmail
 from ms_data.notify.notice_html import Notice, NoticeCard, render_notice_html
@@ -23,34 +21,8 @@ NOTIFY_CONCLUSIONS = frozenset(
 )
 ISSUE_LABEL = "pipeline-failure"
 ISSUE_LABEL_SPEC = LABEL_SPECS[ISSUE_LABEL]
-ISSUE_LABEL_COLOR = ISSUE_LABEL_SPEC.color
 AGGREGATION_SUBJECT = "失敗情報"
 MailSender = Callable[[str, str, str | None], None]
-
-__all__ = [
-    "AGGREGATION_SUBJECT",
-    "ISSUE_LABEL",
-    "ISSUE_LABEL_COLOR",
-    "ISSUE_LABEL_SPEC",
-    "NOTIFY_CONCLUSIONS",
-    "DuplicateIssue",
-    "IssueRaceResolution",
-    "MailSender",
-    "build_failure_details",
-    "build_failure_mail_body",
-    "build_failure_notice",
-    "build_issue_aggregation_comment",
-    "converge_duplicate_issues",
-    "ensure_failure_issue",
-    "find_open_issue",
-    "issue_title",
-    "main",
-    "notify_failure",
-    "parse_args",
-    "resolve_issue_creation_race",
-    "send_failure_mail",
-    "should_notify",
-]
 
 
 def should_notify(conclusion: str) -> bool:
@@ -85,71 +57,6 @@ def build_failure_details(
             "",
             "run のログを確認し、必要な対応を行ってください。",
         ]
-    )
-
-
-def build_failure_mail_body(
-    *,
-    workflow_name: str,
-    conclusion: str,
-    run_url: str,
-    run_id: str,
-    created_at: str,
-) -> str:
-    """失敗通知メールの本文を組み立てる。"""
-
-    return build_failure_details(
-        workflow_name=workflow_name,
-        conclusion=conclusion,
-        run_url=run_url,
-        run_id=run_id,
-        created_at=created_at,
-    )
-
-
-def find_open_issue(
-    issues: list[dict[str, Any]],
-    *,
-    title: str,
-    label: str = ISSUE_LABEL,
-) -> dict[str, Any] | None:
-    """同タイトル・同ラベルの open Issue を返す。closed と PR は除外する。"""
-
-    return issue_upsert.find_open_issue(issues, title=title, label=label)
-
-
-def resolve_issue_creation_race(
-    issues: list[dict[str, Any]],
-    *,
-    title: str,
-    created_number: int,
-    label: str = ISSUE_LABEL,
-) -> IssueRaceResolution | None:
-    """競合する open Issue の正本と、閉じる全非正本を返す。"""
-
-    return issue_upsert.resolve_issue_creation_race(
-        issues, title=title, created_number=created_number, label=label
-    )
-
-
-def build_issue_aggregation_comment(duplicate: DuplicateIssue) -> str:
-    """非正本 Issue の失敗情報を正本へ集約するコメントを組み立てる。"""
-
-    return issue_upsert.build_issue_aggregation_comment(
-        duplicate, subject=AGGREGATION_SUBJECT
-    )
-
-
-def converge_duplicate_issues(
-    *,
-    repo: str,
-    resolution: IssueRaceResolution,
-    runner: GhRunner,
-) -> int:
-    """非正本の失敗情報を正本へ集約し、理由コメント後に全件閉じる。"""
-
-    return issue_upsert.converge_duplicate_issues(
-        repo=repo, resolution=resolution, subject=AGGREGATION_SUBJECT, runner=runner
     )
 
 
@@ -262,7 +169,7 @@ def notify_failure(
     if not should_notify(conclusion):
         return 0
 
-    body = build_failure_mail_body(
+    body = build_failure_details(
         workflow_name=workflow_name,
         conclusion=conclusion,
         run_url=run_url,

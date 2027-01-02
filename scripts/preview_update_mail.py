@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from ms_data.gh.notify_failure import build_failure_mail_body, build_failure_notice
+from ms_data.gh.notify_failure import build_failure_details, build_failure_notice
 from ms_data.gh.notify_review_stop import build_notice
 from ms_data.notify.notice_html import Notice, render_notice_html, render_notice_text
 from ms_data.reporting.build_update_mail_body import main as build_mail
@@ -105,7 +105,7 @@ def write_operation_notices(out_dir: Path) -> None:
     }
     notices["pipeline-failure"] = (
         build_failure_notice(**failure),
-        build_failure_mail_body(**failure),
+        build_failure_details(**failure),
     )
     for name, (notice, text) in notices.items():
         (out_dir / f"{name}.html").write_text(

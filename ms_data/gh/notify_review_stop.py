@@ -22,11 +22,6 @@ from ms_data.notify.subjects import STATUS_ACTION, format_subject
 MailSender = Callable[[str, str, str], None]
 
 STOP_REASONS = frozenset({"findings", "no_response", "disconnected"})
-REASON_LABELS = {
-    "findings": "codex_findings",
-    "no_response": "codex_no_response",
-    "disconnected": "codex_disconnected",
-}
 SUBJECT_DETAILS = {
     "findings": "Codex指摘",
     "no_response": "Codex応答なし",
@@ -48,15 +43,6 @@ _MARKUP_RE = re.compile(
     r"!\[[^\]]*\]\([^)]*\)|<!--.*?(?:-->|$)|</?[A-Za-z][^>]*>", re.S
 )
 _LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-
-
-def reason_label(stop_reason: str) -> str:
-    """CLI の stop_reason を停止理由ラベル（codex_*）へ変換する。"""
-
-    try:
-        return REASON_LABELS[stop_reason]
-    except KeyError as exc:
-        raise ValueError(f"unsupported stop_reason: {stop_reason}") from exc
 
 
 def build_subject(*, stop_reason: str, pr_number: int) -> str:
@@ -200,12 +186,6 @@ def build_notice(
         notice.cards_heading = f"Codex の指摘（{len(findings)}件）"
         notice.cards = finding_cards(findings)
     return notice
-
-
-def build_mail_body(**kwargs: Any) -> str:
-    """停止通知メールのテキスト本文を組み立てる。"""
-
-    return render_notice_text(build_notice(**kwargs))
 
 
 def notify_review_stop(

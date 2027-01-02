@@ -7,7 +7,6 @@ from ms_data.gh.notify_review_stop import (
     CONNECTOR_SETTINGS_URL,
     MANUAL_RECOVERY_HINT,
     MAX_FINDING_TITLE_CHARS,
-    build_mail_body,
     build_notice,
     build_subject,
     finding_cards,
@@ -15,10 +14,9 @@ from ms_data.gh.notify_review_stop import (
     main,
     notify_review_stop,
     parse_args,
-    reason_label,
     summarize_finding,
 )
-from ms_data.notify.notice_html import render_notice_html
+from ms_data.notify.notice_html import render_notice_html, render_notice_text
 
 # PR #339 の停止メールに生で混入した Codex コメント本文（2026-10-20）
 CODEX_BODY_339 = (
@@ -31,12 +29,6 @@ CODEX_BODY_339 = (
     "Useful? React with 👍 / 👎.\n\n<!-- codex-review"
 )
 GITHUB_MARKUP = ("Badge", "<sub>", "shields.io", "Useful? React", "<!--", "**")
-
-
-def test_reason_label_mapping():
-    assert reason_label("findings") == "codex_findings"
-    assert reason_label("no_response") == "codex_no_response"
-    assert reason_label("disconnected") == "codex_disconnected"
 
 
 def test_build_subject_format():
@@ -90,14 +82,16 @@ def test_finding_cards_keep_location_link_and_limit_to_20():
     ]
 
 
-def test_build_mail_body_findings_shows_summary_only():
-    body = build_mail_body(
-        stop_reason="findings",
-        pr_number=339,
-        pr_url="https://example.invalid/pr/1",
-        report_date="20260724",
-        run_url="https://example.invalid/run/9",
-        findings=[{"path": "msData.json", "line": 3, "body": CODEX_BODY_339}],
+def test_notice_text_findings_shows_summary_only():
+    body = render_notice_text(
+        build_notice(
+            stop_reason="findings",
+            pr_number=339,
+            pr_url="https://example.invalid/pr/1",
+            report_date="20260724",
+            run_url="https://example.invalid/run/9",
+            findings=[{"path": "msData.json", "line": 3, "body": CODEX_BODY_339}],
+        )
     )
 
     assert "ファイル指摘が 1 件" in body
@@ -113,12 +107,14 @@ def test_build_mail_body_findings_shows_summary_only():
     assert MANUAL_RECOVERY_HINT not in body
 
 
-def test_build_mail_body_no_response_puts_recovery_first():
-    body = build_mail_body(
-        stop_reason="no_response",
-        pr_url="https://example.invalid/pr/2",
-        report_date="20260724",
-        run_url="https://example.invalid/run/10",
+def test_notice_text_no_response_puts_recovery_first():
+    body = render_notice_text(
+        build_notice(
+            stop_reason="no_response",
+            pr_url="https://example.invalid/pr/2",
+            report_date="20260724",
+            run_url="https://example.invalid/run/10",
+        )
     )
 
     lines = body.splitlines()
@@ -130,12 +126,14 @@ def test_build_mail_body_no_response_puts_recovery_first():
     assert CONNECTOR_SETTINGS_URL not in body
 
 
-def test_build_mail_body_disconnected_links_connector_settings():
-    body = build_mail_body(
-        stop_reason="disconnected",
-        pr_url="https://example.invalid/pr/3",
-        report_date="20260724",
-        run_url="https://example.invalid/run/11",
+def test_notice_text_disconnected_links_connector_settings():
+    body = render_notice_text(
+        build_notice(
+            stop_reason="disconnected",
+            pr_url="https://example.invalid/pr/3",
+            report_date="20260724",
+            run_url="https://example.invalid/run/11",
+        )
     )
 
     assert "コネクタ連携が切れている" in body
@@ -237,8 +235,6 @@ def test_notify_review_stop_returns_nonzero_on_mail_failure():
 
 
 def test_unsupported_stop_reason_is_rejected():
-    with pytest.raises(ValueError, match="unsupported stop_reason: bogus"):
-        reason_label("bogus")
     with pytest.raises(ValueError, match="unsupported stop_reason: bogus"):
         build_subject(stop_reason="bogus", pr_number=1)
     with pytest.raises(ValueError, match="unsupported stop_reason: bogus"):

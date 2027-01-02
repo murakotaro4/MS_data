@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from ms_data.gh import pr_payload
 from ms_data.gh.argtypes import (
     GITHUB_ACTIONS_BOT,
     ReviewDeps,
@@ -18,14 +19,13 @@ from ms_data.gh.argtypes import (
 )
 from ms_data.gh.auto_review_markers import (
     find_latest_bot_comment,
+    recovered_marker,
     resume_marker,
     stop_marker,
 )
 from ms_data.gh.auto_review_pr import (
-    _head_ref,
     extract_codex_findings,
     resolve_review_since,
-    resolve_source_run_id,
     select_resume_candidates,
 )
 from ms_data.gh.outputs import append_step_summary, write_github_output
@@ -33,6 +33,30 @@ from ms_data.gh.pr_merge import merge_pull_request
 
 if TYPE_CHECKING:
     from ms_data.gh.auto_review_merge import GitHubClient
+
+
+def post_recovered_comment(
+    *,
+    repo: str,
+    pr_number: str,
+    run_id: str,
+    merge_commit_sha: str,
+    source_run_id: str,
+    deps: ReviewDeps,
+) -> None:
+    marker = recovered_marker(run_id, merge_commit_sha, source_run_id)
+    body = f"翌朝レスキューで自動マージしました。\n\n{marker}"
+    deps.run_gh(
+        [
+            "gh",
+            "api",
+            f"repos/{repo}/issues/{pr_number}/comments",
+            "-X",
+            "POST",
+            "-f",
+            f"body={body}",
+        ]
+    )
 
 
 def _merge_and_notify(
@@ -46,11 +70,8 @@ def _merge_and_notify(
     deps: ReviewDeps,
 ) -> str:
     """共通 merge 契約で resume マージと通知を実行する。"""
-    # auto_review_merge は本モジュールを再公開するため遅延 import する。
-    from ms_data.gh.auto_review_merge import (
-        dispatch_post_merge_notify,
-        post_recovered_comment,
-    )
+    # auto_review_merge が本モジュールの cmd_resume を import するため遅延 import する。
+    from ms_data.gh.auto_review_merge import dispatch_post_merge_notify
 
     result = merge_pull_request(
         repo=client.repo,
@@ -228,7 +249,7 @@ def _collect_resume_candidates(
         pr_number = str(pr.get("number") or "")
         if not pr_number:
             continue
-        head_ref = _head_ref(pr)
+        head_ref = pr_payload.head_ref(pr)
         if not head_ref.startswith("data/auto-update-"):
             continue
         comments_by_pr[pr_number] = client.issue_comments(pr_number)
@@ -332,7 +353,7 @@ def _process_resume_candidate(
         pr_created_at=candidate["created_at"],
         head_sha=head_sha,
     )
-    source_run_id = resolve_source_run_id(candidate["body"])
+    source_run_id = pr_payload.source_run_id_from_body(candidate["body"])
     print(
         f"Resume candidate PR #{pr_number} "
         f"({candidate['head_ref']} @ {head_sha}) stop={candidate['stop_reason']} "
