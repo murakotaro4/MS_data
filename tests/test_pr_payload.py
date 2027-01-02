@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 from ms_data.gh import (
-    auto_review_pr,
     auto_review_resume,
     cleanup_auto_update_prs,
     post_merge_assets,
@@ -74,7 +73,6 @@ def test_cleanup_head_belongs_to_repo_uses_shared_accessor():
 )
 def test_source_run_id_marker_is_strict_colon_form(body, expected):
     assert pr_payload.source_run_id_from_body(body) == expected
-    assert auto_review_pr.resolve_source_run_id(body or "") == expected
 
 
 def test_post_merge_resolve_source_run_id_shares_marker_parser():

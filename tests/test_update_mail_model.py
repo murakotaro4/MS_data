@@ -9,8 +9,12 @@ from ms_data.audit.detect_msdata_rollbacks import render_report
 from ms_data.audit.source_slots import empty_audit
 from ms_data.audit.source_slots import render_markdown as render_source
 from ms_data.reporting.build_update_mail_body import main
-from ms_data.reporting.update_mail_html import render_update_mail
+from ms_data.reporting.update_mail_html import prepare_update_mail
 from ms_data.reporting.update_mail_model import build_mail_view, localize_mail_body
+
+
+def _render_html(body: str) -> str:
+    return prepare_update_mail(body)[1]
 
 
 def _body(
@@ -336,7 +340,7 @@ def test_malformed_audit_row_and_unknown_global_stop_are_preserved() -> None:
     assert "表示確認機_LV2 | HP | 余分な値" in localize_mail_body(body)
     assert (
         "公開レコードのスキーマ不正"
-        in BeautifulSoup(render_update_mail(body), "html.parser").get_text()
+        in BeautifulSoup(_render_html(body), "html.parser").get_text()
     )
 
 
@@ -344,7 +348,7 @@ def test_pending_partial_update_has_same_title_in_both_formats() -> None:
     body = _body(changed="true", result="部分保留エラー（対応要）")
     assert "更新候補に差分あり" in localize_mail_body(body)
     assert (
-        BeautifulSoup(render_update_mail(body), "html.parser").h1.get_text()
+        BeautifulSoup(_render_html(body), "html.parser").h1.get_text()
         == "更新候補に差分あり"
     )
 
@@ -374,9 +378,7 @@ def test_source_summary_missing_or_inconsistent_is_not_clean(case: str) -> None:
         report = report.replace("- fallback_corrected_record_count: 0\n", "")
     body = _body(report)
     plain = localize_mail_body(body)
-    warning = BeautifulSoup(render_update_mail(body), "html.parser").select_one(
-        ".warning"
-    )
+    warning = BeautifulSoup(_render_html(body), "html.parser").select_one(".warning")
     assert warning is not None
     assert "監査レポートを確認してください。" in warning.get_text()
     assert "要確認の項目なし" not in plain

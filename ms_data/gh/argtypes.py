@@ -30,16 +30,23 @@ class ReviewDeps:
     @classmethod
     def default(cls) -> ReviewDeps:
         """本番実装を遅延 import し、循環 import を避けて構成する。"""
-        from ms_data.gh import auto_review_merge
+        import time
+
+        from ms_data.gh import (
+            auto_review_merge,
+            auto_review_pr,
+            gh_json,
+            notify_review_stop,
+        )
 
         return cls(
             client=auto_review_merge.GitHubClient,
-            clock=auto_review_merge.time,
-            run_gh=auto_review_merge.run_gh,
+            clock=time,
+            run_gh=gh_json.run_gh,
             collect_metrics=auto_review_merge.collect_review_metrics,
             ensure_comment=auto_review_merge.ensure_review_comment,
-            notify_stop=auto_review_merge.notify_review_stop,
-            run_url=auto_review_merge.github_run_url,
+            notify_stop=notify_review_stop.notify_review_stop,
+            run_url=auto_review_pr.github_run_url,
         )
 
 

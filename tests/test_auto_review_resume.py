@@ -7,8 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from ms_data.gh import auto_review_merge, auto_review_resume
+from ms_data.gh import auto_review_resume
 from ms_data.gh.argtypes import ReviewDeps
+from ms_data.gh.auto_review_markers import recovered_marker, stop_marker
 from ms_data.gh.auto_review_merge import main
 
 from auto_review_helpers import (
@@ -26,7 +27,7 @@ from auto_review_helpers import (
 def test_cmd_resume_honors_injected_deps_through_merge_and_notify(
     fake_gh, fake_time, read_github_output, tmp_path
 ):
-    stop = auto_review_merge.stop_marker("codex_no_response", "99", HEAD_SHA)
+    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
     fake_gh.responses["/pulls?state=open"] = [
         {
             "number": 97,
@@ -122,7 +123,7 @@ def test_cmd_resume_honors_injected_deps_through_merge_and_notify(
 def test_cmd_resume_stops_on_findings_without_retry(
     fake_gh, read_github_output, tmp_path, monkeypatch
 ):
-    stop = auto_review_merge.stop_marker("codex_no_response", "99", HEAD_SHA)
+    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
     fake_gh.responses["/pulls?state=open"] = [
         {
             "number": 97,
@@ -229,8 +230,8 @@ def test_cmd_resume_processes_only_newest_and_supersedes_older(
     # 各 PR は main 基点の全量スナップショットのため、旧日 PR を後からマージすると
     # データが巻き戻る。最新日 1 件のみ処理し、旧日は superseded として残す。
     old_sha = "old-sha"
-    stop_new = auto_review_merge.stop_marker("codex_no_response", "99", HEAD_SHA)
-    stop_old = auto_review_merge.stop_marker("codex_no_response", "98", old_sha)
+    stop_new = stop_marker("codex_no_response", "99", HEAD_SHA)
+    stop_old = stop_marker("codex_no_response", "98", old_sha)
     fake_gh.responses["/pulls?state=open"] = [
         {
             "number": 96,
@@ -355,7 +356,7 @@ def _args(tmp_path: Path, *, pat_available: str, pat_login: str = "") -> Namespa
 
 
 def _prepare_client(fake_gh) -> None:
-    stop = auto_review_merge.stop_marker("codex_no_response", "99", HEAD_SHA)
+    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
     fake_gh.responses["/pulls?state=open"] = [
         {
             "number": 97,
@@ -486,7 +487,7 @@ def test_cmd_resume_treats_merged_pr_race_as_success_and_notifies(
         encoding="utf-8"
     )
     recovered_call = calls[-1]
-    assert auto_review_merge.recovered_marker("555", "merge-sha", "111") in next(
+    assert recovered_marker("555", "merge-sha", "111") in next(
         value.removeprefix("body=")
         for value in recovered_call
         if value.startswith("body=")

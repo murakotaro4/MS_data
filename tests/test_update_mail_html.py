@@ -5,9 +5,13 @@ from bs4 import BeautifulSoup
 
 from ms_data.reporting import build_update_mail_body
 from ms_data.reporting.report_msdata_diff import build_report_lines
-from ms_data.reporting.update_mail_html import render_update_mail
+from ms_data.reporting.update_mail_html import prepare_update_mail
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _render_html(body: str) -> str:
+    return prepare_update_mail(body)[1]
 
 
 def _body(report: str, *, changed: bool = True) -> str:
@@ -142,7 +146,7 @@ def test_same_machine_addition_removal_and_changes_share_one_card() -> None:
         {"MS名": "Ex-Sガンダム_LV1", "HP": 19000},
         {"MS名": "Ex-Sガンダム_LV3", "HP": 22000, "コスト": 750},
     ]
-    soup = BeautifulSoup(render_update_mail(_body(_report(old, new))), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(_report(old, new))), "html.parser")
     assert len(soup.select(".machine")) == 1
     card = soup.select_one(".machine")
     assert card.select_one(".machine-name").get_text() == "Ex-Sガンダム"
@@ -159,7 +163,7 @@ def test_generated_escaped_cells_and_html_are_displayed_as_text() -> None:
     name = "試作|機\\_LV1"
     old = [{"MS名": name, "備考": "A|<script>alert(1)</script>", "HP": 100}]
     new = [{"MS名": name, "備考": 'B|<img src="x" onerror="bad">', "HP": 90}]
-    soup = BeautifulSoup(render_update_mail(_body(_report(old, new))), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(_report(old, new))), "html.parser")
     assert soup.select_one(".machine-name").get_text() == "試作|機\\"
     assert "A|<script>alert(1)</script>" in soup.get_text()
     assert 'B|<img src=\\"x\\" onerror=\\"bad\\">' in soup.get_text()
@@ -187,7 +191,7 @@ def test_fullst_details_preserve_order_points_zero_null_and_missing() -> None:
             ],
         }
     ]
-    soup = BeautifulSoup(render_update_mail(_body(_report(old, new))), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(_report(old, new))), "html.parser")
     details = soup.select(".enhancements tbody tr")
     assert len(details) == 3
     assert "A|装甲" in details[0].get_text()
@@ -215,7 +219,7 @@ def test_numeric_delta_is_exact(before: float, after: float, expected: str) -> N
         [{"MS名": "試作機_LV1", "旋回": before}],
         [{"MS名": "試作機_LV1", "旋回": after}],
     )
-    soup = BeautifulSoup(render_update_mail(_body(report)), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(report)), "html.parser")
     assert soup.select_one(".delta").get_text() == expected
 
 
@@ -224,7 +228,7 @@ def test_added_and_removed_fields_do_not_get_numeric_deltas() -> None:
         [{"MS名": "試作機_LV1", "必要DP": 0}],
         [{"MS名": "試作機_LV1", "必要階級": "大尉01"}],
     )
-    soup = BeautifulSoup(render_update_mail(_body(report)), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(report)), "html.parser")
     assert soup.select(".delta") == []
     assert "大尉01" in soup.get_text()
     assert "未設定" in soup.get_text()
@@ -234,7 +238,7 @@ def test_added_and_removed_fields_do_not_get_numeric_deltas() -> None:
 def test_all_large_diff_levels_and_fields_are_retained() -> None:
     old = [{"MS名": f"試作機_LV{i}", "HP": 10000 + i} for i in range(200)]
     new = [{"MS名": f"試作機_LV{i}", "HP": 11000 + i} for i in range(200)]
-    soup = BeautifulSoup(render_update_mail(_body(_report(old, new))), "html.parser")
+    soup = BeautifulSoup(_render_html(_body(_report(old, new))), "html.parser")
     assert len(soup.select(".machine")) == 1
     assert len(soup.select(".level")) == 200
     assert len(soup.select(".change")) == 200
@@ -253,7 +257,7 @@ def test_warnings_precede_cards_and_audit_metadata_is_kept() -> None:
         "\n## official_overrides監査\n- source_changed: 3\n"
         "- review_due: 4\n- remove_due: 5\n- protected_by_override: 0\n"
     )
-    html = render_update_mail(body)
+    html = _render_html(body)
     soup = BeautifulSoup(html, "html.parser")
     assert html.index('class="warning"') < html.index('class="machine"')
     assert len(soup.select(".warning .audit-card")) == 6
@@ -275,7 +279,7 @@ def test_no_change_mail_is_compact_but_keeps_run_and_audit_context() -> None:
         "\n## 巻き戻りガード\n- protected_rollback: 0\n- numeric_decrease: 0\n- mixed_level_change: 0\n"
         "\n## official_overrides監査\n- protected_by_override: 1\n- review_due: 0\n- remove_due: 0\n"
     )
-    soup = BeautifulSoup(render_update_mail(body), "html.parser")
+    soup = BeautifulSoup(_render_html(body), "html.parser")
     assert soup.h1.get_text() == "公開データの変更なし"
     assert soup.select(".machine, .stats, .warning") == []
     assert "今回の実行ID（run_id）: 123" in soup.get_text()
@@ -406,7 +410,7 @@ def test_cli_explains_selection_reason_and_retains_false_and_zero(
 
 def test_expired_override_warning_is_shown_even_without_data_changes() -> None:
     body = _body("## official_overrides監査\n- review_due: 2\n", changed=False)
-    soup = BeautifulSoup(render_update_mail(body), "html.parser")
+    soup = BeautifulSoup(_render_html(body), "html.parser")
     assert "再確認期限到達: 2項目" in soup.select_one(".warning").get_text()
 
 
@@ -416,7 +420,7 @@ def test_missing_summary_is_not_reported_as_zero_and_malformed_rows_are_kept() -
         "| LV | 項目 | 変更前 | 変更後 |\n| --- | --- | --- | --- |\n"
         "| LV1 | 新形式 | 123 | 456 | 追加列 |\n"
     )
-    soup = BeautifulSoup(render_update_mail(body), "html.parser")
+    soup = BeautifulSoup(_render_html(body), "html.parser")
     assert [node.get_text() for node in soup.select(".stat-value")] == ["—", "—", "—"]
     assert "LV1 | 新形式 | 123 | 456 | 追加列" in soup.get_text()
 
@@ -426,7 +430,7 @@ def test_missing_summary_is_not_reported_as_zero_and_malformed_rows_are_kept() -
 )
 def test_unsafe_or_invalid_links_remain_plain_text(url: str) -> None:
     body = _body("", changed=False) + f"- raw snapshot release: {url}\n詳細: {url}\n"
-    soup = BeautifulSoup(render_update_mail(body), "html.parser")
+    soup = BeautifulSoup(_render_html(body), "html.parser")
     assert soup.select("a") == []
     assert url in soup.get_text()
 
@@ -437,7 +441,7 @@ def test_detail_and_release_links_are_rendered_once_and_escaped() -> None:
         "\n## 巻き戻りガード\n- protected_rollback: 0\n"
         "詳細: https://example.test/report\n"
     )
-    soup = BeautifulSoup(render_update_mail(body), "html.parser")
+    soup = BeautifulSoup(_render_html(body), "html.parser")
     links = soup.select("a")
     assert [(link.get_text(), link["href"]) for link in links] == [
         ("取得元・差分レポート", "https://example.test/release?a=1&b=2"),

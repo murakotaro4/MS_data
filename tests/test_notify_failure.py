@@ -6,13 +6,13 @@ from pathlib import Path
 
 import pytest
 
+from ms_data.gh import issue_upsert
 from ms_data.gh import notify_failure as nf
 from ms_data.gh.notify_failure import (
-    build_failure_mail_body,
+    ISSUE_LABEL,
+    build_failure_details,
     ensure_failure_issue,
-    find_open_issue,
     notify_failure,
-    resolve_issue_creation_race,
     should_notify,
 )
 
@@ -45,7 +45,9 @@ def test_find_open_issue_prefers_exact_open_title_and_label():
         },
     ]
 
-    issue = find_open_issue(issues, title="[pipeline-failure] data update")
+    issue = issue_upsert.find_open_issue(
+        issues, title="[pipeline-failure] data update", label=ISSUE_LABEL
+    )
 
     assert issue is not None
     assert issue["number"] == 2
@@ -61,7 +63,12 @@ def test_find_open_issue_returns_none_without_open_match():
         }
     ]
 
-    assert find_open_issue(issues, title="[pipeline-failure] data update") is None
+    assert (
+        issue_upsert.find_open_issue(
+            issues, title="[pipeline-failure] data update", label=ISSUE_LABEL
+        )
+        is None
+    )
 
 
 def test_resolve_issue_creation_race_selects_lowest_number():
@@ -82,10 +89,11 @@ def test_resolve_issue_creation_race_selects_lowest_number():
         },
     ]
 
-    resolution = resolve_issue_creation_race(
+    resolution = issue_upsert.resolve_issue_creation_race(
         issues,
         title="[pipeline-failure] data update",
         created_number=8,
+        label=ISSUE_LABEL,
     )
     assert resolution is not None
     assert resolution.canonical_number == 7
@@ -93,18 +101,19 @@ def test_resolve_issue_creation_race_selects_lowest_number():
         (8, "run 8 failure")
     ]
 
-    canonical_resolution = resolve_issue_creation_race(
+    canonical_resolution = issue_upsert.resolve_issue_creation_race(
         issues,
         title="[pipeline-failure] data update",
         created_number=7,
+        label=ISSUE_LABEL,
     )
     assert canonical_resolution is not None
     assert canonical_resolution.canonical_number == 7
     assert [item.number for item in canonical_resolution.duplicates] == [8]
 
 
-def test_failure_mail_body_contains_workflow_name_and_run_url():
-    body = build_failure_mail_body(
+def test_failure_details_contains_workflow_name_and_run_url():
+    body = build_failure_details(
         workflow_name="data update",
         conclusion="failure",
         run_url="https://github.com/owner/repo/actions/runs/123",

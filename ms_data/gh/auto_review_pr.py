@@ -30,13 +30,6 @@ MAX_REVIEW_THREAD_PAGES = 50
 MAX_THREAD_COMMENT_PAGES = 20
 
 
-# PR payload アクセサは pr_payload に集約（本モジュール内の旧名は互換 alias）
-_head_ref = pr_payload.head_ref
-_head_sha = pr_payload.head_sha
-_base_ref = pr_payload.base_ref
-_head_repo_full_name = pr_payload.head_repo_full_name
-
-
 def jst_report_date(run_created_at: str) -> str:
     value = run_created_at.strip().replace("Z", "+00:00")
     created_at = datetime.fromisoformat(value)
@@ -338,11 +331,6 @@ def github_run_url() -> str:
     return f"{server}/{repo}/actions/runs/{run_id}"
 
 
-def resolve_source_run_id(body: str) -> str:
-    """PR body の ``source_run_id:N`` マーカーから run id を取り出す。"""
-    return pr_payload.source_run_id_from_body(body)
-
-
 def resolve_target_pr(
     *,
     pulls: list[dict[str, Any]],
@@ -357,7 +345,7 @@ def resolve_target_pr(
         item
         for item in pulls
         if _login(item) == GITHUB_ACTIONS_BOT
-        and _head_ref(item).startswith("data/auto-update-")
+        and pr_payload.head_ref(item).startswith("data/auto-update-")
         and source_marker in str(item.get("body") or "")
     ]
     if candidates:
@@ -367,8 +355,8 @@ def resolve_target_pr(
             "skip": "false",
             "skip_reason": "",
             "pr": str(pr.get("number") or ""),
-            "head_ref": _head_ref(pr),
-            "head_sha": _head_sha(pr),
+            "head_ref": pr_payload.head_ref(pr),
+            "head_sha": pr_payload.head_sha(pr),
             "resolved_by": "source_run_id_marker",
         }
 
@@ -376,7 +364,7 @@ def resolve_target_pr(
         item
         for item in pulls
         if _login(item) == GITHUB_ACTIONS_BOT
-        and _head_ref(item) == expected_head_ref
+        and pr_payload.head_ref(item) == expected_head_ref
         and "source_run_id:" not in str(item.get("body") or "")
     ]
     if legacy:
@@ -386,8 +374,8 @@ def resolve_target_pr(
             "skip": "false",
             "skip_reason": "",
             "pr": str(pr.get("number") or ""),
-            "head_ref": _head_ref(pr),
-            "head_sha": _head_sha(pr),
+            "head_ref": pr_payload.head_ref(pr),
+            "head_sha": pr_payload.head_sha(pr),
             "resolved_by": "exact_branch_legacy_no_marker",
         }
 
@@ -422,14 +410,17 @@ def select_resume_candidates(
     for pr in pulls:
         if _login(pr) != GITHUB_ACTIONS_BOT:
             continue
-        head_ref = _head_ref(pr)
+        head_ref = pr_payload.head_ref(pr)
         if not head_ref.startswith("data/auto-update-"):
             continue
-        if _base_ref(pr) and _base_ref(pr) != "main":
+        if pr_payload.base_ref(pr) and pr_payload.base_ref(pr) != "main":
             continue
-        if _head_repo_full_name(pr) and _head_repo_full_name(pr) != repo:
+        if (
+            pr_payload.head_repo_full_name(pr)
+            and pr_payload.head_repo_full_name(pr) != repo
+        ):
             continue
-        head_sha = _head_sha(pr)
+        head_sha = pr_payload.head_sha(pr)
         pr_number = str(pr.get("number") or "")
         if not pr_number or not head_sha:
             continue
@@ -502,7 +493,7 @@ def cmd_establish_baseline(args: argparse.Namespace, deps: ReviewDeps) -> int:
     client = deps.client(args.repo)
     pr = client.api_json(f"repos/{args.repo}/pulls/{args.pr_number}")
     pr_created_at = str(pr.get("created_at") or "")
-    head_sha = _head_sha(pr) if isinstance(pr, dict) else ""
+    head_sha = pr_payload.head_sha(pr) if isinstance(pr, dict) else ""
     baseline = resolve_review_since(
         client=client,
         pr_number=args.pr_number,

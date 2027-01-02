@@ -9,6 +9,7 @@ import pytest
 from ms_data.gh import auto_review_merge
 from ms_data.gh.argtypes import ReviewDeps
 from ms_data.gh.auto_review_merge import build_parser, cmd_merge, main
+from ms_data.gh.pr_merge import MergeResult, _latest_head_ci_skip_reason
 
 from auto_review_helpers import successful_ci_runs
 from workflow_contract import assert_contains, step_block, workflow_text
@@ -184,7 +185,7 @@ def _fallback_deps(fake_time, unfiltered: str, calls: list):
 
 
 def _fallback_reason(fake_time, unfiltered: str, calls: list | None = None) -> str:
-    return auto_review_merge._latest_head_ci_skip_reason(
+    return _latest_head_ci_skip_reason(
         repo="owner/repo",
         head_ref="data/auto-update-20260531",
         head_sha="head-sha",
@@ -242,19 +243,13 @@ def test_ci_fallback_keeps_the_same_gate(fake_time, unfiltered, reason):
     assert _fallback_reason(fake_time, unfiltered) == reason
 
 
-def test_merge_already_merged_dispatches_and_posts_recovered_comment(
+def test_merge_already_merged_dispatches_without_remerging(
     fake_time, tmp_path, read_github_output
 ):
     calls = []
     deps = _deps(fake_time, [_view("MERGED", merge_sha="merge")], calls)
 
-    assert (
-        main(
-            _argv(tmp_path, "--comment-marker", "recovered", "--run-id", "555"),
-            deps_factory=lambda: deps,
-        )
-        == 0
-    )
+    assert main(_argv(tmp_path), deps_factory=lambda: deps) == 0
 
     assert read_github_output(tmp_path / "output.txt") == {
         "merged": "true",
@@ -266,7 +261,6 @@ def test_merge_already_merged_dispatches_and_posts_recovered_comment(
     assert [call[1:3] for call in calls] == [
         ["pr", "view"],
         ["workflow", "run"],
-        ["api", "repos/owner/repo/issues/97/comments"],
     ]
     assert not any(call[1:3] == ["pr", "merge"] for call in calls)
 
@@ -300,13 +294,7 @@ def test_merge_already_merged_with_different_head_fails_without_notifications(
         calls,
     )
 
-    assert (
-        main(
-            _argv(tmp_path, "--comment-marker", "recovered", "--run-id", "555"),
-            deps_factory=lambda: deps,
-        )
-        == 1
-    )
+    assert main(_argv(tmp_path), deps_factory=lambda: deps) == 1
 
     assert read_github_output(tmp_path / "output.txt") == {
         "merged": "false",
@@ -321,7 +309,7 @@ def test_merge_already_merged_with_different_head_fails_without_notifications(
     )
 
 
-def test_dispatch_failure_preserves_merged_outputs_and_skips_comment(
+def test_dispatch_failure_preserves_merged_outputs(
     fake_time, tmp_path, read_github_output
 ):
     calls = []
@@ -332,45 +320,12 @@ def test_dispatch_failure_preserves_merged_outputs_and_skips_comment(
         fail_on=lambda command: command[1:3] == ["workflow", "run"],
     )
 
-    assert (
-        main(
-            _argv(tmp_path, "--comment-marker", "recovered", "--run-id", "555"),
-            deps_factory=lambda: deps,
-        )
-        == 1
-    )
+    assert main(_argv(tmp_path), deps_factory=lambda: deps) == 1
 
     assert read_github_output(tmp_path / "output.txt")["merged"] == "true"
-    assert not any(call[1:2] == ["api"] and "/comments" in call[2] for call in calls)
     assert "Merge succeeded, notification failed" in (
         tmp_path / "summary.md"
     ).read_text(encoding="utf-8")
-
-
-def test_comment_failure_occurs_after_dispatch_and_preserves_outputs(
-    fake_time, tmp_path, read_github_output
-):
-    calls = []
-    deps = _deps(
-        fake_time,
-        [_view("OPEN"), _view("MERGED", merge_sha="merge")],
-        calls,
-        fail_on=lambda command: command[1:2] == ["api"] and "/comments" in command[2],
-    )
-
-    assert (
-        main(
-            _argv(tmp_path, "--comment-marker", "recovered", "--run-id", "555"),
-            deps_factory=lambda: deps,
-        )
-        == 1
-    )
-
-    assert read_github_output(tmp_path / "output.txt")["merged"] == "true"
-    assert [call[1:3] for call in calls][-2:] == [
-        ["workflow", "run"],
-        ["api", "repos/owner/repo/issues/97/comments"],
-    ]
 
 
 def test_dispatch_notify_boolean_parser():
@@ -383,34 +338,6 @@ def test_dispatch_notify_boolean_parser():
         is False
     )
     assert parser.parse_args([*base, "--dispatch-notify"]).dispatch_notify is True
-
-
-def test_invalid_comment_marker_is_rejected_before_side_effects(tmp_path, capsys):
-    def forbidden_deps_factory():
-        pytest.fail("引数エラー時に依存を生成してはならない")
-
-    with pytest.raises(SystemExit) as exc_info:
-        main(
-            _argv(tmp_path, "--comment-marker", "unsupported"),
-            deps_factory=forbidden_deps_factory,
-        )
-
-    assert exc_info.value.code == 2
-    assert "invalid choice: 'unsupported'" in capsys.readouterr().err
-    assert not (tmp_path / "output.txt").exists()
-    assert not (tmp_path / "summary.md").exists()
-
-
-def test_cmd_merge_rejects_invalid_comment_marker_before_merge(fake_time, tmp_path):
-    args = build_parser().parse_args(_argv(tmp_path))
-    args.comment_marker = "unsupported"
-    calls = []
-    deps = _deps(fake_time, [], calls)
-
-    with pytest.raises(ValueError, match="unsupported comment marker"):
-        cmd_merge(args, deps)
-
-    assert calls == []
 
 
 def test_auto_review_merge_workflow_uses_merge_subcommand_once():
@@ -452,9 +379,7 @@ def test_cmd_merge_posts_resume_marker_only_on_ci_approval_timeout(
     monkeypatch.setattr(
         auto_review_merge,
         "merge_pull_request",
-        lambda **_: auto_review_merge.MergeResult(
-            False, "", "data/auto-update-20260531", reason, "OPEN"
-        ),
+        lambda **_: MergeResult(False, "", "data/auto-update-20260531", reason, "OPEN"),
     )
     calls = []
     deps = _deps(fake_time, [], calls)
@@ -484,7 +409,7 @@ def test_cmd_merge_keeps_failure_when_resume_marker_post_fails(
     monkeypatch.setattr(
         auto_review_merge,
         "merge_pull_request",
-        lambda **_: auto_review_merge.MergeResult(
+        lambda **_: MergeResult(
             False, "", "data/auto-update-20260531", "ci_approval_timeout", "OPEN"
         ),
     )

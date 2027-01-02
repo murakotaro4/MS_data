@@ -1,6 +1,6 @@
 """自動レビュー〜CI承認〜マージの状態遷移モデル検証（Hypothesis ステートマシン）。
 
-実コード（auto_review_gate.evaluate / auto_review_merge.merge_pull_request /
+実コード（auto_review_gate.evaluate / pr_merge.merge_pull_request /
 auto_ci_approval.approve_and_wait_ci）を仮想 GitHub 環境上でランダム遷移させ、
 ゲート未達でのマージ・非信頼 PR への CI 承認・二重マージが絶対に起きないことを
 全探索的に検証する。
@@ -26,7 +26,7 @@ from ms_data.gh.auto_review_gate import (
     NO_ISSUES_PREFIX,
     evaluate,
 )
-from ms_data.gh.auto_review_merge import merge_pull_request
+from ms_data.gh.pr_merge import merge_pull_request
 
 from auto_review_helpers import codex_summary_body
 

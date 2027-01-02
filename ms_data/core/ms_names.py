@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 
 MS_NAME_WITH_LEVEL = re.compile(r"^(?P<base>.+)_LV(?P<level>\d+)$")
-RE_LV_SUFFIX = re.compile(r"_LV(\d+)$")
 
 
 def extract_ms_base_name(name: str) -> str | None:

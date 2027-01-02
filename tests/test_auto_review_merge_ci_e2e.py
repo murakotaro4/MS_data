@@ -56,7 +56,9 @@ elif args[:2] != ["workflow", "run"]:
     # subprocess/例外処理とCLI引数・出力契約をそのまま実行する。
     entrypoint = (
         "import sys; from dataclasses import replace; "
-        "from ms_data.gh.auto_review_merge import main, ReviewDeps, run_gh; "
+        "from ms_data.gh.argtypes import ReviewDeps; "
+        "from ms_data.gh.auto_review_merge import main; "
+        "from ms_data.gh.gh_json import run_gh; "
         f"runner = lambda args: run_gh([sys.executable, {str(stub)!r}, *args[1:]]); "
         "sys.exit(main(deps_factory=lambda: replace(ReviewDeps.default(), run_gh=runner)))"
     )

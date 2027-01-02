@@ -216,11 +216,6 @@ def _link(label: str, url: str) -> str:
     return f"{escape(label)}: {escape(url)}"
 
 
-def render_update_mail(body: str) -> str:
-    """テキスト通知と同じ内容から HTML 版を生成する。外部資源は使用しない。"""
-    return prepare_update_mail(body)[1]
-
-
 def prepare_update_mail(body: str) -> tuple[MailView, str]:
     """完全な監査を判定してから、両形式に使うサイズ内の表示を選ぶ。"""
     from ms_data.reporting.update_mail_display import fit_mail_view
