@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
 
-from ms_data.reporting.update_mail_audit import MailCard
+from ms_data.reporting.update_mail_audit_cards import MailCard
 
 MAIL_FIELDS = {
     "run_id": ("今回の実行ID", "", "今回のGitHub Actions実行を識別します。"),

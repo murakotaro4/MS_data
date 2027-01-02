@@ -6,9 +6,9 @@ from collections.abc import Callable
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from ms_data.reporting.update_mail_audit import (
-    _STATUS_ACTIONS,
-    _STATUS_LABELS,
+from ms_data.reporting.update_mail_audit_cards import (
+    STATUS_ACTIONS,
+    STATUS_LABELS,
     MailCard,
 )
 from ms_data.reporting.update_mail_model import DETAIL_LABELS, MailView
@@ -134,8 +134,8 @@ def fit_mail_view(
                 for index, card in enumerate(cards):
                     if card.target is not None or not card.compact:
                         continue
-                    for status, action in _STATUS_ACTIONS.items():
-                        status_label = _STATUS_LABELS.get(status, (status, ""))[0]
+                    for status, action in STATUS_ACTIONS.items():
+                        status_label = STATUS_LABELS.get(status, (status, ""))[0]
                         if card.title.startswith(status_label + ":"):
                             cards[index] = replace(
                                 card,
@@ -216,9 +216,9 @@ def fit_mail_view(
                         )
                         for card in view.attention
                         if card.target is None
-                        for status, action in _STATUS_ACTIONS.items()
+                        for status, action in STATUS_ACTIONS.items()
                         if card.title.startswith(
-                            _STATUS_LABELS.get(status, (status, ""))[0] + ":"
+                            STATUS_LABELS.get(status, (status, ""))[0] + ":"
                         )
                     ][:20],
                     MailCard(
