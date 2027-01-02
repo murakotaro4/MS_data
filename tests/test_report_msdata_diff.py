@@ -1,5 +1,6 @@
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 from textwrap import dedent
 
 import pytest
@@ -8,6 +9,39 @@ from ms_data.reporting import report_msdata_diff as rmd
 from ms_data.reporting.report_msdata_diff import build_report_lines
 
 from helpers import write_json
+
+_FIXED_NOW = datetime(2026, 3, 7, 12, 34, 56)
+
+
+def _fullst(name: str, level: int = 1, points: int | None = None) -> dict:
+    return {"name": name, "level": level, "points": points}
+
+
+def _build_diff(old, new, **kwargs):
+    return build_report_lines(
+        old, new, generated_at=_FIXED_NOW, list_limit=10, **kwargs
+    )
+
+
+def _run_diff_cli(
+    tmp_path: Path,
+    old_data: list[dict],
+    new_data: list[dict],
+    *,
+    out: Path | None = None,
+    extra_args: list[str] | None = None,
+) -> tuple[int, Path]:
+    old, new = tmp_path / "old.json", tmp_path / "new.json"
+    out_path = out or tmp_path / "diff.md"
+    write_json(old, old_data)
+    write_json(new, new_data)
+    argv = [
+        "--old", str(old),
+        "--new", str(new),
+        "--out", str(out_path),
+        *(extra_args or []),
+    ]  # fmt: skip
+    return rmd.main(argv), out_path
 
 
 def test_build_report_lines_golden():
@@ -19,14 +53,11 @@ def test_build_report_lines_golden():
         {"MS名": "A_LV1", "コスト": 300, "HP": 110, "新項目": 1},
         {"MS名": "C_LV1", "コスト": 320, "HP": 150},
     ]
-
-    lines, summary = build_report_lines(
+    lines, summary = _build_diff(
         old,
         new,
-        generated_at=datetime(2026, 3, 7, 12, 34, 56),
         old_label="old.json",
         new_label="new.json",
-        list_limit=10,
         notes=["基準データ: old", "比較先データ: new"],
     )
 
@@ -100,25 +131,11 @@ def test_build_report_lines_golden():
 
 
 def test_changed_records_are_grouped_by_base_ms_name():
-    old = [
-        {"MS名": "A_LV1", "HP": 100},
-        {"MS名": "A_LV2", "HP": 200},
-    ]
-    new = [
-        {"MS名": "A_LV1", "HP": 110},
-        {"MS名": "A_LV2", "HP": 210},
-    ]
+    old = [{"MS名": "A_LV1", "HP": 100}, {"MS名": "A_LV2", "HP": 200}]
+    new = [{"MS名": "A_LV1", "HP": 110}, {"MS名": "A_LV2", "HP": 210}]
+    lines, _ = _build_diff(old, new)
 
-    lines, _ = build_report_lines(
-        old,
-        new,
-        generated_at=datetime(2026, 3, 7, 12, 34, 56),
-        list_limit=10,
-    )
-
-    changed_start = lines.index("## 変更レコード一覧")
-    changed_section = lines[changed_start:]
-
+    changed_section = lines[lines.index("## 変更レコード一覧") :]
     assert changed_section.count("### A") == 1
     assert "| LV | 項目 | 変更前 | 変更後 |" in changed_section
     assert "| LV1 | HP | 100 | 110 |" in changed_section
@@ -126,31 +143,9 @@ def test_changed_records_are_grouped_by_base_ms_name():
 
 
 def test_fullst_change_has_detail_table():
-    old = [
-        {
-            "MS名": "A_LV2",
-            "fullst": [
-                {"name": "強行出撃", "level": 1, "points": None},
-                {"name": "AD-PA", "level": 1, "points": None},
-            ],
-        },
-    ]
-    new = [
-        {
-            "MS名": "A_LV2",
-            "fullst": [
-                {"name": "AD-PA", "level": 1, "points": None},
-                {"name": "強行出撃", "level": 1, "points": None},
-            ],
-        },
-    ]
-
-    lines, _ = build_report_lines(
-        old,
-        new,
-        generated_at=datetime(2026, 3, 7, 12, 34, 56),
-        list_limit=10,
-    )
+    old = [{"MS名": "A_LV2", "fullst": [_fullst("強行出撃"), _fullst("AD-PA")]}]
+    new = [{"MS名": "A_LV2", "fullst": [_fullst("AD-PA"), _fullst("強行出撃")]}]
+    lines, _ = _build_diff(old, new)
 
     assert "| LV2 | fullst | 2件 | 2件 |" in lines
     assert "LV2 fullst 明細（変更後No順）:" in lines
@@ -165,35 +160,19 @@ def test_fullst_change_has_detail_table():
 
 
 def test_fullst_detail_table_uses_new_order_for_added_rows():
-    old = [
-        {
-            "MS名": "A_LV2",
-            "fullst": [
-                {"name": "耐格闘装甲補強", "level": 1, "points": 1580},
-                {"name": "シールド構造強化", "level": 4, "points": 3180},
-                {"name": "AD-PA", "level": 3, "points": 4740},
-            ],
-        },
+    existing = [
+        _fullst("耐格闘装甲補強", 1, 1580),
+        _fullst("シールド構造強化", 4, 3180),
+        _fullst("AD-PA", 3, 4740),
     ]
-    new = [
-        {
-            "MS名": "A_LV2",
-            "fullst": [
-                {"name": "シールド構造強化", "level": 1, "points": None},
-                {"name": "複合拡張パーツスロット", "level": 1, "points": None},
-                {"name": "AD-PA", "level": 1, "points": None},
-                {"name": "耐格闘装甲補強", "level": 1, "points": 1580},
-                {"name": "シールド構造強化", "level": 4, "points": 3180},
-                {"name": "AD-PA", "level": 3, "points": 4740},
-            ],
-        },
+    added = [
+        _fullst("シールド構造強化"),
+        _fullst("複合拡張パーツスロット"),
+        _fullst("AD-PA"),
     ]
-
-    lines, _ = build_report_lines(
-        old,
-        new,
-        generated_at=datetime(2026, 3, 7, 12, 34, 56),
-        list_limit=10,
+    lines, _ = _build_diff(
+        [{"MS名": "A_LV2", "fullst": existing}],
+        [{"MS名": "A_LV2", "fullst": [*added, *existing]}],
     )
 
     added_first = "|  | 1 | シールド構造強化 | 1 |  | null |"
@@ -203,20 +182,19 @@ def test_fullst_detail_table_uses_new_order_for_added_rows():
     assert lines.index(added_first) < lines.index(shifted_existing)
 
 
-def test_load_json_exits_on_missing_file(tmp_path, capsys):
-    with pytest.raises(SystemExit) as exc:
-        rmd.load_json(tmp_path / "missing.json")
-    assert exc.value.code == 1
-    assert "開けません" in capsys.readouterr().err
-
-
-def test_load_json_exits_on_invalid_json(tmp_path, capsys):
-    path = tmp_path / "broken.json"
-    path.write_text("{not json", encoding="utf-8")
+@pytest.mark.parametrize(
+    ("content", "expected_err"),
+    [(None, "開けません"), ("{not json", "パースに失敗")],
+    ids=["missing_file", "invalid_json"],
+)
+def test_load_json_exits_on_error(tmp_path, capsys, content, expected_err):
+    path = tmp_path / "target.json"
+    if content is not None:
+        path.write_text(content, encoding="utf-8")
     with pytest.raises(SystemExit) as exc:
         rmd.load_json(path)
     assert exc.value.code == 1
-    assert "パースに失敗" in capsys.readouterr().err
+    assert expected_err in capsys.readouterr().err
 
 
 def test_format_value_variants():
@@ -225,21 +203,18 @@ def test_format_value_variants():
     assert rmd.format_value("a\nb") == "a\\\\nb"
     assert rmd.format_value([1, "x"]) == r'\[1, "x"\]'
     long = rmd.format_value("a" * 200, max_len=10)
-    assert len(long) == 10
-    assert long.endswith("…")
+    assert len(long) == 10 and long.endswith("…")
 
 
 def test_format_field_value_fullst_summary():
-    items = [{"name": f"n{i}", "level": i, "points": i} for i in range(7)]
+    items = [_fullst(f"n{i}", i, i) for i in range(7)]
     items[0] = {"name": "n0", "level": 0}
     text = rmd.format_field_value("fullst", items)
     assert text.startswith("7件")
     assert "未設定" in text
     assert "他1件" in text
     assert "非dict" in rmd.format_field_value("fullst", ["非dict"])
-    assert "null" in rmd.format_field_value(
-        "fullst", [{"name": "x", "level": 1, "points": None}]
-    )
+    assert "null" in rmd.format_field_value("fullst", [_fullst("x")])
     assert rmd.format_field_value("HP", 100) == "100"
 
 
@@ -270,16 +245,13 @@ def test_record_table_row_slots_and_fullst():
 
 
 def test_main_writes_report_and_prints_summary(tmp_path, capsys):
-    old = tmp_path / "old.json"
-    new = tmp_path / "new.json"
-    out = tmp_path / "sub" / "diff.md"
-    write_json(old, [{"MS名": "A_LV1", "HP": 100}])
-    write_json(new, [{"MS名": "A_LV1", "HP": 120}])
-
-    rc = rmd.main(
-        ["--old", str(old), "--new", str(new), "--out", str(out), "--print-summary"]
+    rc, out = _run_diff_cli(
+        tmp_path,
+        [{"MS名": "A_LV1", "HP": 100}],
+        [{"MS名": "A_LV1", "HP": 120}],
+        out=tmp_path / "sub" / "diff.md",
+        extra_args=["--print-summary"],
     )
-
     assert rc == 0
     assert out.exists()
     assert "| LV1 | HP | 100 | 120 |" in out.read_text(encoding="utf-8")
@@ -287,29 +259,14 @@ def test_main_writes_report_and_prints_summary(tmp_path, capsys):
 
 
 def test_main_without_print_summary_is_silent(tmp_path, capsys):
-    old = tmp_path / "old.json"
-    new = tmp_path / "new.json"
-    out = tmp_path / "diff.md"
-    write_json(old, [])
-    write_json(new, [])
-
-    rc = rmd.main(["--old", str(old), "--new", str(new), "--out", str(out)])
-
+    rc, _ = _run_diff_cli(tmp_path, [], [])
     assert rc == 0
     assert capsys.readouterr().out == ""
 
 
 def test_main_returns_1_when_output_not_writable(tmp_path, capsys):
-    old = tmp_path / "old.json"
-    new = tmp_path / "new.json"
-    write_json(old, [])
-    write_json(new, [])
     blocker = tmp_path / "blocker"
     blocker.write_text("x", encoding="utf-8")
-
-    rc = rmd.main(
-        ["--old", str(old), "--new", str(new), "--out", str(blocker / "diff.md")]
-    )
-
+    rc, _ = _run_diff_cli(tmp_path, [], [], out=blocker / "diff.md")
     assert rc == 1
     assert "書き込みに失敗" in capsys.readouterr().err

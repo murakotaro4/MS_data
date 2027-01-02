@@ -6,8 +6,12 @@ pytest が tests/ を sys.path に載せるため `from helpers import ...` で�
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+
+import httpx
 
 # schema の required を満たす最小レコード（旋回は地上側で満たす）
 _MINIMAL_RECORD: dict[str, Any] = {
@@ -57,3 +61,78 @@ def write_json(path: Path, data: object, *, indent: int | None = 2) -> None:
     path.write_text(
         json.dumps(data, ensure_ascii=False, indent=indent), encoding="utf-8"
     )
+
+
+def read_json(path: Path) -> Any:
+    """UTF-8 の JSON ファイルを読み込む。"""
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_override_file(
+    directory: Path,
+    overrides: list[dict[str, Any]],
+    *,
+    filename: str = "20260528.json",
+    **meta: Any,
+) -> Path:
+    """official_overrides の JSON ファイルを書き出してそのパスを返す。"""
+    path = directory / filename
+    write_json(path, {"schema_version": "1", **meta, "overrides": overrides})
+    return path
+
+
+def make_details_args(
+    input_path: Path | str,
+    out_path: Path | str,
+    *,
+    detail_fetch_state_out: Path | str,
+    **overrides: Any,
+) -> SimpleNamespace:
+    """scrape_msdata.cmd_details 用の引数オブジェクトを作る。"""
+    return SimpleNamespace(
+        **{
+            "input": input_path,
+            "out": out_path,
+            "rate": 100.0,
+            "limit": 0,
+            "ttl": "0s",
+            "no_network": False,
+            "force": False,
+            "changed_only": False,
+            "detail_fetch_state_out": detail_fetch_state_out,
+            **overrides,
+        }
+    )
+
+
+def make_mock_http_client(
+    handler: Callable[[httpx.Request], httpx.Response],
+    *,
+    follow_redirects: bool = True,
+) -> httpx.Client:
+    """MockTransport 付きの httpx.Client を作る。"""
+    return httpx.Client(
+        transport=httpx.MockTransport(handler), follow_redirects=follow_redirects
+    )
+
+
+def make_fetch_state(
+    url: str,
+    override_values: dict[str, dict[str, Any]],
+    *,
+    run_at: str,
+    fetched_at: str | None = None,
+    **item_overrides: Any,
+) -> dict[str, Any]:
+    """正常取得・解析済みの detail_fetch_state dict を作る。"""
+    item: dict[str, Any] = {
+        "attempted_at": run_at,
+        "fetched_at": fetched_at or run_at,
+        "http_status": 200,
+        "ok": True,
+        "network_fetched": True,
+        "parse_status": "parsed",
+        "override_values": override_values,
+        **item_overrides,
+    }
+    return {"run_started_at": run_at, "items": {url: item}}

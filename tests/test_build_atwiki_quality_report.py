@@ -1,39 +1,155 @@
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from ms_data.reporting.build_atwiki_quality_report import build_report
+from ms_data.reporting.build_atwiki_quality_report import (
+    build_report,
+    evaluate_quality_warnings,
+    main,
+)
 
-from helpers import write_json
+from helpers import read_json, write_json
+
+_OMIT = object()
+_ITEM_A = {"name": "A", "url": "https://example.test/a"}
+_ITEM_B = {"name": "B", "url": "https://example.test/b"}
+# (inputs キー, tmp_path からの相対パス, CLI フラグ, build_report 引数名)
+_JSON_INPUT_SPECS = (
+    ("index", "cache/index.json", "--index", "index_path"),
+    (
+        "changed_index",
+        "cache/index_changed.json",
+        "--changed-index",
+        "changed_index_path",
+    ),
+    (
+        "changed_meta",
+        "cache/index_changed_meta.json",
+        "--changed-meta",
+        "changed_meta_path",
+    ),
+    (
+        "detail_fetch_state",
+        "cache/detail_fetch_state.json",
+        "--detail-fetch-state",
+        "detail_fetch_state_path",
+    ),
+    ("details_json", "cache/details.json", "--details-json", "details_json_path"),
+)
+
+
+def _seed_inputs(tmp_path: Path, **inputs: Any) -> dict[str, Path | None]:
+    paths_map: dict[str, Path | None] = {}
+    for key, rel, _, _ in _JSON_INPUT_SPECS:
+        path = tmp_path / rel
+        if inputs.get(key) is not None:
+            write_json(path, inputs[key])
+        paths_map[key] = path
+    jsonl_path = tmp_path / "cache/details.jsonl"
+    if (details_jsonl := inputs.get("details_jsonl")) is not None:
+        jsonl_path.parent.mkdir(parents=True, exist_ok=True)
+        jsonl_path.write_text(details_jsonl, encoding="utf-8")
+    paths_map["details_jsonl"] = jsonl_path
+    for key in ("before", "current"):
+        data = inputs.get(key)
+        path = tmp_path / f"{key}.json" if data is not None else None
+        if path is not None:
+            write_json(path, data)
+        paths_map[key] = path
+    if (fetch_stats := inputs.get("fetch_stats", _OMIT)) is not _OMIT:
+        stats_path = tmp_path / "cache/fetch_stats.json"
+        if fetch_stats is not None:
+            write_json(stats_path, fetch_stats)
+        paths_map["fetch_stats"] = stats_path
+    return paths_map
+
+
+def _build_fixture_report(
+    tmp_path: Path,
+    *,
+    report_date: str = "20260531",
+    source_run_id: str = "12345",
+    report_kwargs: dict[str, Any] | None = None,
+    **inputs: Any,
+) -> dict[str, Any]:
+    p = _seed_inputs(tmp_path, **inputs)
+    extra = dict(report_kwargs or {})
+    if "fetch_stats" in p:
+        extra["fetch_stats_path"] = p["fetch_stats"]
+    return build_report(
+        report_date=report_date,
+        source_run_id=source_run_id,
+        **{arg: p[key] for key, _, _, arg in _JSON_INPUT_SPECS},
+        details_jsonl_path=p["details_jsonl"],
+        before_msdata_path=p["before"],
+        current_msdata_path=p["current"],
+        **extra,
+    )
+
+
+def _run_report_cli(
+    tmp_path: Path,
+    *,
+    report_date: str = "20260531",
+    out: Path | None = None,
+    with_gh_output: bool = False,
+    with_summary: bool = False,
+    extra_args: list[str] | None = None,
+    **overrides: Any,
+) -> tuple[int, dict[str, Any], str, str]:
+    defaults: dict[str, Any] = {
+        "index": [_ITEM_A],
+        "changed_index": [_ITEM_A],
+        "changed_meta": {"candidate_count": 1, "fast_path": True, "reason_counts": {}},
+        "detail_fetch_state": {"items": {}},
+        "details_json": [{"MS名": "A_LV1"}],
+        "details_jsonl": '{"MS名":"A_LV1"}\n',
+        "current": [{"MS名": "A_LV1", "HP": 100}],
+        "fetch_stats": None,
+        **overrides,
+    }
+    p = _seed_inputs(tmp_path, **defaults)
+    out_path = out or tmp_path / "report.json"
+    gh_output, summary = tmp_path / "gh_output.txt", tmp_path / "summary.md"
+    argv = [
+        "--report-date",
+        report_date,
+        "--source-run-id",
+        "1",
+        "--out",
+        str(out_path),
+    ]
+    for key, _, flag, _ in _JSON_INPUT_SPECS:
+        argv.extend([flag, str(p[key])])
+    argv.extend(
+        [
+            "--details-jsonl", str(p["details_jsonl"]),
+            "--current-msdata", str(p["current"]),
+            "--fetch-stats", str(p["fetch_stats"]),
+            "--overrides-dir", str(tmp_path / "no_overrides"),
+            *(extra_args or []),
+        ]
+    )  # fmt: skip
+    if with_gh_output:
+        argv.extend(["--github-output", str(gh_output)])
+    if with_summary:
+        argv.extend(["--step-summary", str(summary)])
+    rc = main(argv)
+    return (
+        rc,
+        read_json(out_path),
+        gh_output.read_text(encoding="utf-8") if with_gh_output else "",
+        summary.read_text(encoding="utf-8") if with_summary else "",
+    )
 
 
 def test_build_atwiki_quality_report_counts_fetch_quality_and_diff(tmp_path):
-    index = tmp_path / "cache/index.json"
-    changed_index = tmp_path / "cache/index_changed.json"
-    changed_meta = tmp_path / "cache/index_changed_meta.json"
-    detail_fetch_state = tmp_path / "cache/detail_fetch_state.json"
-    details_json = tmp_path / "cache/details.json"
-    details_jsonl = tmp_path / "cache/details.jsonl"
-    before = tmp_path / "before.json"
-    current = tmp_path / "current.json"
-
-    write_json(
-        index,
-        [
-            {"name": "A", "url": "https://example.test/a"},
-            {"name": "B", "url": "https://example.test/b"},
-        ],
-    )
-    write_json(
-        changed_index,
-        [
-            {"name": "A", "url": "https://example.test/a"},
-            {"name": "B", "url": "https://example.test/b"},
-        ],
-    )
-    write_json(
-        changed_meta,
-        {
+    report = _build_fixture_report(
+        tmp_path,
+        index=[_ITEM_A, _ITEM_B],
+        changed_index=[_ITEM_A, _ITEM_B],
+        changed_meta={
             "candidate_count": 2,
             "fast_path": True,
             "fallback_reason": "",
@@ -41,33 +157,12 @@ def test_build_atwiki_quality_report_counts_fetch_quality_and_diff(tmp_path):
             "min_age_coverage": 0.9,
             "reason_counts": {"recent_update": 2},
         },
+        detail_fetch_state={"items": {"https://example.test/a": {"http_status": 304}}},
+        details_json=[{"MS名": "A_LV1"}, {"MS名": "B_LV1"}],
+        details_jsonl='{"MS名":"A_LV1"}\n{"MS名":"B_LV1"}\n',
+        before=[{"MS名": "A_LV1", "HP": 100}],
+        current=[{"MS名": "A_LV1", "HP": 120}, {"MS名": "B_LV1", "HP": 100}],
     )
-    write_json(
-        detail_fetch_state,
-        {
-            "items": {
-                "https://example.test/a": {"http_status": 304},
-            }
-        },
-    )
-    write_json(details_json, [{"MS名": "A_LV1"}, {"MS名": "B_LV1"}])
-    details_jsonl.write_text('{"MS名":"A_LV1"}\n{"MS名":"B_LV1"}\n', encoding="utf-8")
-    write_json(before, [{"MS名": "A_LV1", "HP": 100}])
-    write_json(current, [{"MS名": "A_LV1", "HP": 120}, {"MS名": "B_LV1", "HP": 100}])
-
-    report = build_report(
-        report_date="20260531",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=changed_index,
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=detail_fetch_state,
-        details_json_path=details_json,
-        details_jsonl_path=details_jsonl,
-        before_msdata_path=before,
-        current_msdata_path=current,
-    )
-
     assert report["index"]["total_count"] == 2
     assert report["index"]["candidate_count"] == 2
     assert report["index"]["min_age_coverage"] == 0.9
@@ -88,33 +183,12 @@ def test_build_atwiki_quality_report_counts_fetch_quality_and_diff(tmp_path):
 
 
 def test_build_atwiki_quality_report_ignores_previous_run_success(tmp_path):
-    index = tmp_path / "cache/index.json"
-    changed_index = tmp_path / "cache/index_changed.json"
-    changed_meta = tmp_path / "cache/index_changed_meta.json"
-    detail_fetch_state = tmp_path / "cache/detail_fetch_state.json"
-    details_json = tmp_path / "cache/details.json"
-    details_jsonl = tmp_path / "cache/details.jsonl"
-    before = tmp_path / "before.json"
-    current = tmp_path / "current.json"
-
-    write_json(
-        index,
-        [
-            {"name": "A", "url": "https://example.test/a"},
-            {"name": "B", "url": "https://example.test/b"},
-        ],
-    )
-    write_json(
-        changed_index,
-        [
-            {"name": "A", "url": "https://example.test/a"},
-            {"name": "B", "url": "https://example.test/b"},
-        ],
-    )
-    write_json(changed_meta, {"candidate_count": 2})
-    write_json(
-        detail_fetch_state,
-        {
+    report = _build_fixture_report(
+        tmp_path,
+        index=[_ITEM_A, _ITEM_B],
+        changed_index=[_ITEM_A, _ITEM_B],
+        changed_meta={"candidate_count": 2},
+        detail_fetch_state={
             "run_started_at": "2026-05-31T12:00:00Z",
             "items": {
                 "https://example.test/a": {
@@ -130,71 +204,31 @@ def test_build_atwiki_quality_report_ignores_previous_run_success(tmp_path):
                 },
             },
         },
+        details_json=[],
+        details_jsonl="",
+        before=[],
+        current=[],
     )
-    write_json(details_json, [])
-    details_jsonl.write_text("", encoding="utf-8")
-    write_json(before, [])
-    write_json(current, [])
-
-    report = build_report(
-        report_date="20260531",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=changed_index,
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=detail_fetch_state,
-        details_json_path=details_json,
-        details_jsonl_path=details_jsonl,
-        before_msdata_path=before,
-        current_msdata_path=current,
-    )
-
     assert report["detail_fetch"]["attempted_url_count"] == 2
     assert report["detail_fetch"]["successful_url_count"] == 0
     assert report["detail_fetch"]["failed_url_count"] == 2
 
 
 def test_build_atwiki_quality_report_warns_on_large_full_update(tmp_path):
-    index = tmp_path / "cache/index.json"
-    changed_index = tmp_path / "cache/index_changed.json"
-    changed_meta = tmp_path / "cache/index_changed_meta.json"
-    detail_fetch_state = tmp_path / "cache/detail_fetch_state.json"
-    details_json = tmp_path / "cache/details.json"
-    details_jsonl = tmp_path / "cache/details.jsonl"
-    before = tmp_path / "before.json"
-    current = tmp_path / "current.json"
-
-    write_json(index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_meta, {"candidate_count": 1, "fast_path": False})
-    write_json(
-        detail_fetch_state,
-        {
-            "items": {
-                "https://example.test/a": {"ok": True, "http_status": 200},
-            }
+    report = _build_fixture_report(
+        tmp_path,
+        index=[_ITEM_A],
+        changed_index=[_ITEM_A],
+        changed_meta={"candidate_count": 1, "fast_path": False},
+        detail_fetch_state={
+            "items": {"https://example.test/a": {"ok": True, "http_status": 200}}
         },
+        details_json=[{"MS名": "A_LV1"}],
+        details_jsonl='{"MS名":"A_LV1"}\n',
+        before=[{"MS名": "A_LV1", "HP": 100}],
+        current=[{"MS名": "A_LV1", "HP": 120}],
+        report_kwargs={"full_update": True, "full_diff_warning_count": 1},
     )
-    write_json(details_json, [{"MS名": "A_LV1"}])
-    details_jsonl.write_text('{"MS名":"A_LV1"}\n', encoding="utf-8")
-    write_json(before, [{"MS名": "A_LV1", "HP": 100}])
-    write_json(current, [{"MS名": "A_LV1", "HP": 120}])
-
-    report = build_report(
-        report_date="20260531",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=changed_index,
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=detail_fetch_state,
-        details_json_path=details_json,
-        details_jsonl_path=details_jsonl,
-        before_msdata_path=before,
-        current_msdata_path=current,
-        full_update=True,
-        full_diff_warning_count=1,
-    )
-
     assert report["index"]["full_update"] is True
     assert {warning["id"] for warning in report["warnings"]} == {
         "large_full_update_diff"
@@ -202,26 +236,20 @@ def test_build_atwiki_quality_report_warns_on_large_full_update(tmp_path):
 
 
 def test_build_atwiki_quality_report_embeds_fetch_stats(tmp_path):
-    index = tmp_path / "cache/index.json"
-    changed_index = tmp_path / "cache/index_changed.json"
-    changed_meta = tmp_path / "cache/index_changed_meta.json"
-    detail_fetch_state = tmp_path / "cache/detail_fetch_state.json"
-    details_json = tmp_path / "cache/details.json"
-    details_jsonl = tmp_path / "cache/details.jsonl"
-    fetch_stats = tmp_path / "cache/fetch_stats.json"
-
-    write_json(index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_index, [])
-    write_json(
-        changed_meta,
-        {"candidate_count": 0, "mode": "revalidate", "fallback_reason": "revalidate"},
-    )
-    write_json(detail_fetch_state, {"items": {}})
-    write_json(details_json, [])
-    details_jsonl.write_text("", encoding="utf-8")
-    write_json(
-        fetch_stats,
-        {
+    report = _build_fixture_report(
+        tmp_path,
+        report_date="20260611",
+        index=[_ITEM_A],
+        changed_index=[],
+        changed_meta={
+            "candidate_count": 0,
+            "mode": "revalidate",
+            "fallback_reason": "revalidate",
+        },
+        detail_fetch_state={"items": {}},
+        details_json=[],
+        details_jsonl="",
+        fetch_stats={
             "phases": {
                 "index": {"network_requests": 1, "status_200": 1, "body_bytes": 100},
                 "details": {"network_requests": 5, "status_200": 5, "body_bytes": 500},
@@ -234,21 +262,6 @@ def test_build_atwiki_quality_report_embeds_fetch_stats(tmp_path):
             },
         },
     )
-
-    report = build_report(
-        report_date="20260611",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=changed_index,
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=detail_fetch_state,
-        details_json_path=details_json,
-        details_jsonl_path=details_jsonl,
-        before_msdata_path=None,
-        current_msdata_path=None,
-        fetch_stats_path=fetch_stats,
-    )
-
     assert report["index"]["mode"] == "revalidate"
     assert report["fetch"]["totals"]["network_requests"] == 6
     assert report["fetch"]["totals"]["body_bytes"] == 600
@@ -256,105 +269,36 @@ def test_build_atwiki_quality_report_embeds_fetch_stats(tmp_path):
 
 
 def test_build_atwiki_quality_report_handles_missing_fetch_stats(tmp_path):
-    index = tmp_path / "cache/index.json"
-    write_json(index, [])
-
-    report = build_report(
-        report_date="20260611",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=tmp_path / "missing_changed.json",
-        changed_meta_path=tmp_path / "missing_meta.json",
-        detail_fetch_state_path=tmp_path / "missing_state.json",
-        details_json_path=tmp_path / "missing_details.json",
-        details_jsonl_path=tmp_path / "missing_details.jsonl",
-        before_msdata_path=None,
-        current_msdata_path=None,
-        fetch_stats_path=tmp_path / "missing_fetch_stats.json",
+    report = _build_fixture_report(
+        tmp_path, report_date="20260611", index=[], fetch_stats=None
     )
-
     assert report["fetch"] == {"totals": {}, "phases": {}}
 
 
-def test_large_diff_warning_fires_for_revalidate_mode():
-    from ms_data.reporting.build_atwiki_quality_report import evaluate_quality_warnings
-
+@pytest.mark.parametrize(
+    ("mode", "expected_ids"),
+    [("revalidate", ["large_full_update_diff"]), ("fast", [])],
+    ids=["revalidate_warns", "fast_does_not_warn"],
+)
+def test_large_diff_warning_depends_on_mode(mode, expected_ids):
     report = {
-        "index": {"full_update": False, "mode": "revalidate"},
+        "index": {"full_update": False, "mode": mode},
         "detail_fetch": {"attempted_url_count": 0, "failed_url_count": 0},
         "details": {"jsonl_records": 0},
         "msdata_diff": {"added": 150, "removed": 0, "changed": 100},
     }
-
     warnings = evaluate_quality_warnings(
         report,
         max_failure_rate=0.10,
         min_detail_record_ratio=0.80,
         full_diff_warning_count=200,
     )
-
-    assert [w["id"] for w in warnings] == ["large_full_update_diff"]
-
-
-def test_large_diff_warning_not_fired_for_fast_mode():
-    from ms_data.reporting.build_atwiki_quality_report import evaluate_quality_warnings
-
-    report = {
-        "index": {"full_update": False, "mode": "fast"},
-        "detail_fetch": {"attempted_url_count": 0, "failed_url_count": 0},
-        "details": {"jsonl_records": 0},
-        "msdata_diff": {"added": 150, "removed": 0, "changed": 100},
-    }
-
-    warnings = evaluate_quality_warnings(
-        report,
-        max_failure_rate=0.10,
-        min_detail_record_ratio=0.80,
-        full_diff_warning_count=200,
-    )
-
-    assert warnings == []
-
-
-def _write_minimal_inputs(tmp_path):
-    index = tmp_path / "index.json"
-    changed_index = tmp_path / "index_changed.json"
-    changed_meta = tmp_path / "index_changed_meta.json"
-    state = tmp_path / "state.json"
-    details_json = tmp_path / "details.json"
-    details_jsonl = tmp_path / "details.jsonl"
-    current = tmp_path / "current.json"
-    write_json(index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(
-        changed_meta,
-        {"candidate_count": 1, "fast_path": True, "reason_counts": {}},
-    )
-    write_json(state, {"items": {}})
-    write_json(details_json, [{"MS名": "A_LV1"}])
-    details_jsonl.write_text('{"MS名":"A_LV1"}\n', encoding="utf-8")
-    write_json(current, [{"MS名": "A_LV1", "HP": 100}])
-    return [
-        "--index", str(index),
-        "--changed-index", str(changed_index),
-        "--changed-meta", str(changed_meta),
-        "--detail-fetch-state", str(state),
-        "--details-json", str(details_json),
-        "--details-jsonl", str(details_jsonl),
-        "--current-msdata", str(current),
-        "--fetch-stats", str(tmp_path / "missing_stats.json"),
-        "--overrides-dir", str(tmp_path / "no_overrides"),
-    ]  # fmt: skip
+    assert [w["id"] for w in warnings] == expected_ids
 
 
 def test_repeated_parse_failures_only_include_current_candidates(
     tmp_path: Path,
 ) -> None:
-    import json
-
-    from ms_data.reporting.build_atwiki_quality_report import main
-
-    args = _write_minimal_inputs(tmp_path)
     now = "2026-12-17T00:00:00Z"
     failed = {
         "name": "ファントムガンダム",
@@ -378,16 +322,15 @@ def test_repeated_parse_failures_only_include_current_candidates(
             "repeated_parse_failure": True,
         },
     }
-    write_json(tmp_path / "index_changed.json", [{"url": u} for u in "abce"])
-    write_json(tmp_path / "index_changed_meta.json", {"candidate_count": 4})
-    write_json(tmp_path / "state.json", {"run_started_at": now, "items": items})
-    out = tmp_path / "quality.json"
-    args.extend(
-        ["--report-date", "20261217", "--source-run-id", "1", "--out", str(out)]
+    rc, report, _, _ = _run_report_cli(
+        tmp_path,
+        report_date="20261217",
+        changed_index=[{"url": u} for u in "abce"],
+        changed_meta={"candidate_count": 4},
+        detail_fetch_state={"run_started_at": now, "items": items},
+        out=tmp_path / "quality.json",
     )
-    assert main(args) == 0
-
-    report = json.loads(out.read_text(encoding="utf-8"))
+    assert rc == 0
     detail = report["detail_fetch"]
     assert detail["repeated_parse_failures"] == ["ファントムガンダム", "解析例外の機体"]
     assert detail["successful_url_count"] == 2
@@ -397,45 +340,27 @@ def test_repeated_parse_failures_only_include_current_candidates(
 
 
 def test_main_writes_report_github_output_and_step_summary(tmp_path, capsys):
-    import json
-
-    from ms_data.reporting.build_atwiki_quality_report import main
-
-    out = tmp_path / "out/report.json"
-    gh_output = tmp_path / "gh_output.txt"
-    summary = tmp_path / "summary.md"
-    rc = main(
-        [
-            "--report-date", "20260531",
-            "--source-run-id", "1",
-            "--out", str(out),
-            "--github-output", str(gh_output),
-            "--step-summary", str(summary),
-            *_write_minimal_inputs(tmp_path),
-        ]
-    )  # fmt: skip
-
+    rc, report, gh_text, summary_text = _run_report_cli(
+        tmp_path,
+        out=tmp_path / "out/report.json",
+        with_gh_output=True,
+        with_summary=True,
+    )
     assert rc == 0
-    report = json.loads(out.read_text(encoding="utf-8"))
     assert report["detail_fetch"]["attempted_url_count"] >= 0
-    output_lines = gh_output.read_text(encoding="utf-8").splitlines()
+    output_lines = gh_text.splitlines()
     assert f"warning_count={len(report['warnings'])}" in output_lines
     assert any(line.startswith("warning_summary=") for line in output_lines)
-    text = summary.read_text(encoding="utf-8")
-    assert "### atwiki 取得品質" in text
-    assert f"- warnings: {len(report['warnings'])}" in text
-    assert "msdata_diff:" in text
+    assert "### atwiki 取得品質" in summary_text
+    assert f"- warnings: {len(report['warnings'])}" in summary_text
+    assert "msdata_diff:" in summary_text
     assert "atwiki quality report:" in capsys.readouterr().out
 
 
 def test_main_step_summary_includes_fetch_totals_and_warnings(tmp_path):
-    from ms_data.reporting.build_atwiki_quality_report import main
-
-    args = _write_minimal_inputs(tmp_path)
-    stats = tmp_path / "stats.json"
-    write_json(
-        stats,
-        {
+    _, _, _, summary_text = _run_report_cli(
+        tmp_path,
+        fetch_stats={
             "phases": {},
             "totals": {
                 "network_requests": 3,
@@ -446,103 +371,52 @@ def test_main_step_summary_includes_fetch_totals_and_warnings(tmp_path):
                 "duration_seconds": 1.5,
             },
         },
+        with_summary=True,
+        extra_args=["--full-diff-warning-count", "0", "--full-update"],
     )
-    args[args.index("--fetch-stats") + 1] = str(stats)
-    summary = tmp_path / "summary.md"
-    main(
-        [
-            "--report-date", "20260531",
-            "--source-run-id", "1",
-            "--out", str(tmp_path / "r.json"),
-            "--step-summary", str(summary),
-            "--full-diff-warning-count", "0",
-            "--full-update",
-            *args,
-        ]
-    )  # fmt: skip
-
-    text = summary.read_text(encoding="utf-8")
-    assert "- fetch: requests=" in text
-    assert "- warning[" in text
+    assert "- fetch: requests=" in summary_text
+    assert "- warning[" in summary_text
 
 
 def test_main_survives_broken_fetch_stats_totals_and_phases(tmp_path):
     """fetch_stats.json の totals / phases が dict でなくても落ちない。"""
-    import json
-
-    from ms_data.reporting.build_atwiki_quality_report import main
-
-    args = _write_minimal_inputs(tmp_path)
-    stats = tmp_path / "stats.json"
-    write_json(stats, {"phases": None, "totals": [1, 2]})
-    args[args.index("--fetch-stats") + 1] = str(stats)
-    out = tmp_path / "r.json"
-    summary = tmp_path / "summary.md"
-
-    rc = main(
-        [
-            "--report-date", "20260531",
-            "--source-run-id", "1",
-            "--out", str(out),
-            "--step-summary", str(summary),
-            *args,
-        ]
-    )  # fmt: skip
-
+    rc, report, _, summary_text = _run_report_cli(
+        tmp_path,
+        fetch_stats={"phases": None, "totals": [1, 2]},
+        with_summary=True,
+    )
     assert rc == 0
-    report = json.loads(out.read_text(encoding="utf-8"))
     assert report["fetch"] == {"totals": {}, "phases": {}}
-    assert "- fetch:" not in summary.read_text(encoding="utf-8")
+    assert "- fetch:" not in summary_text
 
 
-@pytest.mark.parametrize("broken", [None, "abc", [], {}, float("inf")])
+@pytest.mark.parametrize(
+    "broken",
+    [None, "abc", [], {}, float("inf")],
+    ids=["none", "non_numeric_str", "list", "dict", "infinity"],
+)
 def test_build_report_falls_back_on_unreadable_candidate_count(tmp_path, broken):
     """candidate_count が整数として読めないときは候補 URL 数で代替する。"""
-    index = tmp_path / "index.json"
-    changed_index = tmp_path / "index_changed.json"
-    changed_meta = tmp_path / "index_changed_meta.json"
-    write_json(index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_index, [{"name": "A", "url": "https://example.test/a"}])
-    write_json(changed_meta, {"candidate_count": broken})
-
-    report = build_report(
+    report = _build_fixture_report(
+        tmp_path,
         report_date="20260611",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=changed_index,
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=tmp_path / "missing_state.json",
-        details_json_path=tmp_path / "missing_details.json",
-        details_jsonl_path=tmp_path / "missing_details.jsonl",
-        before_msdata_path=None,
-        current_msdata_path=None,
-        overrides_dir=tmp_path / "no_overrides",
+        index=[_ITEM_A],
+        changed_index=[_ITEM_A],
+        changed_meta={"candidate_count": broken},
+        report_kwargs={"overrides_dir": tmp_path / "no_overrides"},
     )
-
     assert report["index"]["candidate_count"] == 1
     assert report["detail_fetch"]["attempted_url_count"] == 1
 
 
 def test_build_report_keeps_readable_candidate_count(tmp_path):
     """整数として読める candidate_count（数字文字列を含む）は従来どおり使う。"""
-    index = tmp_path / "index.json"
-    changed_meta = tmp_path / "index_changed_meta.json"
-    write_json(index, [])
-    write_json(changed_meta, {"candidate_count": "3"})
-
-    report = build_report(
+    report = _build_fixture_report(
+        tmp_path,
         report_date="20260611",
-        source_run_id="12345",
-        index_path=index,
-        changed_index_path=tmp_path / "missing_changed.json",
-        changed_meta_path=changed_meta,
-        detail_fetch_state_path=tmp_path / "missing_state.json",
-        details_json_path=tmp_path / "missing_details.json",
-        details_jsonl_path=tmp_path / "missing_details.jsonl",
-        before_msdata_path=None,
-        current_msdata_path=None,
-        overrides_dir=tmp_path / "no_overrides",
+        index=[],
+        changed_meta={"candidate_count": "3"},
+        report_kwargs={"overrides_dir": tmp_path / "no_overrides"},
     )
-
     assert report["index"]["candidate_count"] == 3
     assert report["detail_fetch"]["attempted_url_count"] == 3

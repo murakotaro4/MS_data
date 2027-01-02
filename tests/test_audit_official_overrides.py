@@ -1,5 +1,7 @@
 import re
 from datetime import date
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -7,83 +9,95 @@ from ms_data.audit import audit_official_overrides
 from ms_data.gh.notify_override_due import DueCounts, should_comment
 from ms_data.pipeline.override_review import load_lifecycle_metadata
 
-from helpers import write_json
+from helpers import make_fetch_state, write_json, write_override_file
+
+_HP_OVERRIDE = {
+    "MS名": "ザクⅢ改_LV1",
+    "values": {"HP": 27000},
+    "stale_values": {"HP": 23500},
+}
+
+
+def _run_audit_cli(
+    tmp_path: Path,
+    *,
+    overrides: list[dict[str, Any]],
+    current: list[dict[str, Any]],
+    file_fields: dict[str, Any] | None = None,
+    today: str | None = None,
+    extra_args: list[str] | None = None,
+    with_gh_outputs: bool = False,
+    **optional_files: Any,
+) -> tuple[int, str, str, str]:
+    overrides_dir = tmp_path / "official_overrides"
+    write_override_file(overrides_dir, overrides, **(file_fields or {}))
+    current_path = tmp_path / "current.json"
+    out_path = tmp_path / "audit.md"
+    write_json(current_path, current)
+
+    argv = [
+        "--overrides-dir", str(overrides_dir),
+        "--current", str(current_path),
+        "--out", str(out_path),
+    ]  # fmt: skip
+    flag_map = {
+        "before": "--before",
+        "raw": "--raw",
+        "index": "--index",
+        "state": "--detail-fetch-state",
+        "meta": "--changed-meta",
+    }
+    for key, data in optional_files.items():
+        if data is not None:
+            path = tmp_path / f"{key}.json"
+            write_json(path, data)
+            argv.extend([flag_map[key], str(path)])
+    if today is not None:
+        argv.extend(["--today", today])
+    gh_output = tmp_path / "github_output.txt"
+    step_summary = tmp_path / "summary.md"
+    if with_gh_outputs:
+        argv.extend(
+            ["--github-output", str(gh_output), "--step-summary", str(step_summary)]
+        )
+    argv.extend(extra_args or [])
+
+    rc = audit_official_overrides.main(argv)
+    return (
+        rc,
+        out_path.read_text(encoding="utf-8"),
+        gh_output.read_text(encoding="utf-8") if with_gh_outputs else "",
+        step_summary.read_text(encoding="utf-8") if with_gh_outputs else "",
+    )
 
 
 def test_audit_reports_protected_and_upstream_current(tmp_path):
-    overrides_dir = tmp_path / "official_overrides"
-    write_json(
-        overrides_dir / "20260528.json",
-        {
-            "schema_version": "1",
-            "review_after": "2026-05-01",
-            "remove_after": "2026-06-30",
-            "overrides": [
-                {
-                    "MS名": "ザクⅢ改_LV1",
-                    "values": {"HP": 27000, "スピード": 145},
-                    "stale_values": {"HP": 23500, "スピード": 140},
-                }
-            ],
-        },
-    )
-    before = tmp_path / "before.json"
-    raw = tmp_path / "raw.json"
-    current = tmp_path / "current.json"
-    out = tmp_path / "audit.md"
-    write_json(before, [{"MS名": "ザクⅢ改_LV1", "HP": 27000, "スピード": 145}])
-    write_json(raw, [{"MS名": "ザクⅢ改_LV1", "HP": 23500, "スピード": 145}])
-    write_json(current, [{"MS名": "ザクⅢ改_LV1", "HP": 27000, "スピード": 145}])
-
-    index = tmp_path / "index.json"
-    state = tmp_path / "state.json"
-    meta = tmp_path / "meta.json"
     url = "https://example.test/1"
-    write_json(index, [{"name": "ザクⅢ改", "url": url}])
-    write_json(meta, {"generated_at": "2026-05-31T00:00:00Z"})
-    write_json(
-        state,
-        {
-            "run_started_at": "2026-05-31T00:01:00Z",
-            "items": {
-                url: {
-                    "attempted_at": "2026-05-31T00:01:00Z",
-                    "fetched_at": "2026-05-31T00:01:01Z",
-                    "ok": True,
-                    "http_status": 200,
-                    "network_fetched": True,
-                    "parse_status": "parsed",
-                    "override_values": {"ザクⅢ改_LV1": {"HP": 23500, "スピード": 145}},
-                }
-            },
-        },
+    rc, text, _, _ = _run_audit_cli(
+        tmp_path,
+        file_fields={"review_after": "2026-05-01", "remove_after": "2026-06-30"},
+        overrides=[
+            {
+                "MS名": "ザクⅢ改_LV1",
+                "values": {"HP": 27000, "スピード": 145},
+                "stale_values": {"HP": 23500, "スピード": 140},
+            }
+        ],
+        before=[{"MS名": "ザクⅢ改_LV1", "HP": 27000, "スピード": 145}],
+        raw=[{"MS名": "ザクⅢ改_LV1", "HP": 23500, "スピード": 145}],
+        current=[{"MS名": "ザクⅢ改_LV1", "HP": 27000, "スピード": 145}],
+        index=[{"name": "ザクⅢ改", "url": url}],
+        meta={"generated_at": "2026-05-31T00:00:00Z"},
+        state=make_fetch_state(
+            url,
+            {"ザクⅢ改_LV1": {"HP": 23500, "スピード": 145}},
+            run_at="2026-05-31T00:01:00Z",
+            fetched_at="2026-05-31T00:01:01Z",
+        ),
+        today="2026-05-31",
+        extra_args=["--fail-on-protected-rollback"],
     )
-    rc = audit_official_overrides.main(
-        [
-            "--index",
-            str(index),
-            "--detail-fetch-state",
-            str(state),
-            "--changed-meta",
-            str(meta),
-            "--overrides-dir",
-            str(overrides_dir),
-            "--before",
-            str(before),
-            "--raw",
-            str(raw),
-            "--current",
-            str(current),
-            "--out",
-            str(out),
-            "--today",
-            "2026-05-31",
-            "--fail-on-protected-rollback",
-        ]
-    )
-
     assert rc == 0
-    text = out.read_text(encoding="utf-8")
     assert "- protected_by_override: 1" in text
     assert "- upstream_current: 1" in text
     assert "- review_due: 2" in text
@@ -91,170 +105,62 @@ def test_audit_reports_protected_and_upstream_current(tmp_path):
 
 
 def test_audit_treats_missing_raw_override_record_as_not_upstream_current(tmp_path):
-    overrides_dir = tmp_path / "official_overrides"
-    write_json(
-        overrides_dir / "20260528.json",
-        {
-            "schema_version": "1",
-            "overrides": [
-                {
-                    "MS名": "ザクⅢ改_LV1",
-                    "values": {"HP": 27000},
-                    "stale_values": {"HP": 23500},
-                }
-            ],
-        },
+    rc, text, _, _ = _run_audit_cli(
+        tmp_path,
+        overrides=[_HP_OVERRIDE],
+        before=[{"MS名": "ザクⅢ改_LV1", "HP": 27000}],
+        raw=[{"MS名": "別機体_LV1", "HP": 12500}],
+        current=[{"MS名": "ザクⅢ改_LV1", "HP": 27000}],
     )
-    before = tmp_path / "before.json"
-    raw = tmp_path / "raw.json"
-    current = tmp_path / "current.json"
-    out = tmp_path / "audit.md"
-    write_json(before, [{"MS名": "ザクⅢ改_LV1", "HP": 27000}])
-    write_json(raw, [{"MS名": "別機体_LV1", "HP": 12500}])
-    write_json(current, [{"MS名": "ザクⅢ改_LV1", "HP": 27000}])
-
-    rc = audit_official_overrides.main(
-        [
-            "--overrides-dir",
-            str(overrides_dir),
-            "--before",
-            str(before),
-            "--raw",
-            str(raw),
-            "--current",
-            str(current),
-            "--out",
-            str(out),
-        ]
-    )
-
     assert rc == 0
-    text = out.read_text(encoding="utf-8")
     assert "- already_protected: 1" in text
     assert "- upstream_current:" not in text
 
 
-def test_audit_fails_when_current_value_is_stale(tmp_path):
-    overrides_dir = tmp_path / "official_overrides"
-    write_json(
-        overrides_dir / "20260528.json",
-        {
-            "schema_version": "1",
-            "overrides": [
-                {
-                    "MS名": "ザクⅢ改_LV1",
-                    "values": {"HP": 27000},
-                    "stale_values": {"HP": 23500},
-                }
-            ],
-        },
-    )
-    current = tmp_path / "current.json"
-    out = tmp_path / "audit.md"
-    write_json(current, [{"MS名": "ザクⅢ改_LV1", "HP": 23500}])
-
-    rc = audit_official_overrides.main(
-        [
-            "--overrides-dir",
-            str(overrides_dir),
-            "--current",
-            str(current),
-            "--out",
-            str(out),
-            "--fail-on-protected-rollback",
-        ]
-    )
-
-    assert rc == 1
-    assert "protected_rollback" in out.read_text(encoding="utf-8")
-
-
-def test_audit_can_fail_when_override_remove_date_is_due(tmp_path):
-    overrides_dir = tmp_path / "official_overrides"
-    write_json(
-        overrides_dir / "20260528.json",
-        {
-            "schema_version": "1",
-            "remove_after": "2026-05-31",
-            "overrides": [
-                {
-                    "MS名": "ザクⅢ改_LV1",
-                    "values": {"HP": 27000},
-                    "stale_values": {"HP": 23500},
-                }
-            ],
-        },
-    )
-    current = tmp_path / "current.json"
-    out = tmp_path / "audit.md"
-    write_json(current, [{"MS名": "ザクⅢ改_LV1", "HP": 27000}])
-
-    rc = audit_official_overrides.main(
-        [
-            "--overrides-dir",
-            str(overrides_dir),
-            "--current",
-            str(current),
-            "--out",
-            str(out),
-            "--today",
+@pytest.mark.parametrize(
+    ("current_hp", "file_fields", "today", "flag", "expected_text"),
+    [
+        (23500, None, None, "--fail-on-protected-rollback", "protected_rollback"),
+        (
+            27000,
+            {"remove_after": "2026-05-31"},
             "2026-05-31",
             "--fail-on-remove-due",
-        ]
+            "- remove_due: 1",
+        ),
+    ],
+    ids=["protected_rollback", "remove_due"],
+)
+def test_audit_fails_on_enforced_condition(
+    tmp_path, current_hp, file_fields, today, flag, expected_text
+):
+    rc, text, _, _ = _run_audit_cli(
+        tmp_path,
+        file_fields=file_fields,
+        overrides=[_HP_OVERRIDE],
+        current=[{"MS名": "ザクⅢ改_LV1", "HP": current_hp}],
+        today=today,
+        extra_args=[flag],
     )
-
     assert rc == 1
-    text = out.read_text(encoding="utf-8")
-    assert "- remove_due: 1" in text
+    assert expected_text in text
 
 
 def test_audit_writes_github_output_and_step_summary(tmp_path):
-    overrides_dir = tmp_path / "official_overrides"
-    write_json(
-        overrides_dir / "20260528.json",
-        {
-            "schema_version": "1",
-            "review_after": "2026-05-01",
-            "remove_after": "2026-06-30",
-            "overrides": [
-                {
-                    "MS名": "ザクⅢ改_LV1",
-                    "values": {"HP": 27000},
-                    "stale_values": {"HP": 23500},
-                }
-            ],
-        },
+    rc, _, output_text, summary_text = _run_audit_cli(
+        tmp_path,
+        file_fields={"review_after": "2026-05-01", "remove_after": "2026-06-30"},
+        overrides=[_HP_OVERRIDE],
+        current=[{"MS名": "ザクⅢ改_LV1", "HP": 27000}],
+        today="2026-05-31",
+        with_gh_outputs=True,
     )
-    current = tmp_path / "current.json"
-    out = tmp_path / "audit.md"
-    github_output = tmp_path / "github_output.txt"
-    step_summary = tmp_path / "summary.md"
-    write_json(current, [{"MS名": "ザクⅢ改_LV1", "HP": 27000}])
-
-    rc = audit_official_overrides.main(
-        [
-            "--overrides-dir",
-            str(overrides_dir),
-            "--current",
-            str(current),
-            "--out",
-            str(out),
-            "--today",
-            "2026-05-31",
-            "--github-output",
-            str(github_output),
-            "--step-summary",
-            str(step_summary),
-        ]
-    )
-
     assert rc == 0
-    output_text = github_output.read_text(encoding="utf-8")
     assert "review_due=1" in output_text
     assert "remove_due=0" in output_text
     assert "due_count=1" in output_text
     assert re.search(r"^due_fingerprint=[0-9a-f]{64}$", output_text, re.MULTILINE)
-    assert "### official_overrides 期限監査" in step_summary.read_text(encoding="utf-8")
+    assert "### official_overrides 期限監査" in summary_text
 
 
 def _due_rows():
@@ -323,7 +229,6 @@ def test_due_fingerprint_ignores_row_order_and_daily_fetch_metadata():
 def test_due_fingerprint_changes_when_same_count_targets_or_settings_change(key, value):
     rows = _due_rows()
     changed = [{**rows[0], key: value}, rows[1]]
-
     assert len(rows) == len(changed)
     assert audit_official_overrides.build_due_fingerprint(
         rows

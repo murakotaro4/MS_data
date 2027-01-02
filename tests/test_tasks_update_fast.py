@@ -1,303 +1,184 @@
 import json
+import tarfile
 from pathlib import Path
+from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 import ms_data.tasks as tasks
 from ms_data.core import task_runner
-from ms_data.pipeline import update_fast
+from ms_data.pipeline import generate_provenance, update_fast
 from ms_data.scraping.change_detection import can_use_changed_only
 from ms_data.scraping.defaults import INDEX_URL
 
-from helpers import write_json
+from helpers import read_json, write_json
+
+_EXPECTED_INDEX_CALL = (
+    update_fast.SCRAPE_MODULE,
+    ("index", "--url", INDEX_URL, "--out", "cache/index.json", "--ttl", "1h"),
+)
+_EXPECTED_DETECT_CHANGED_CALL = (
+    update_fast.SCRAPE_MODULE,
+    (
+        "detect-changed",
+        "--in", "cache/index.json",
+        "--out", "cache/index_changed.json",
+        "--meta-out", "cache/index_changed_meta.json",
+        "--reports-dir", "reports",
+        "--msdata", "msData.json",
+        "--freshness-window", "1h",
+        "--detail-fetch-state", "cache/detail_fetch_state.json",
+        "--overrides-dir", "data/official_overrides",
+        "--stale-detail-days", "14",
+        "--min-age-coverage", "0.95",
+    ),
+)  # fmt: skip
+
+
+def _install_fake_scrape(
+    monkeypatch,
+    tmp_path: Path,
+    *,
+    candidates: list[dict[str, Any]] | None = None,
+    fast_path: bool = True,
+    raw_meta: str | None = None,
+    details_text: str | None = '{"MS名":"A_LV1"}\n',
+    fail_step: str | None = None,
+    fail_rc: int = 0,
+    stub_followup: bool = False,
+) -> list[tuple[str, tuple[str, ...]]]:
+    monkeypatch.chdir(tmp_path)
+    calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def fake_run(module: str, *args: str) -> int:
+        calls.append((module, args))
+        sub = args[0]
+        if module == update_fast.SCRAPE_MODULE and sub == "detect-changed":
+            if raw_meta is not None:
+                path = tmp_path / "cache/index_changed_meta.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(raw_meta, encoding="utf-8")
+            elif fail_step != "detect-changed" and candidates is not None:
+                write_json(tmp_path / "cache/index_changed.json", candidates)
+                write_json(
+                    tmp_path / "cache/index_changed_meta.json",
+                    {
+                        "candidate_count": len(candidates),
+                        "total_count": 558,
+                        "fast_path": fast_path,
+                        "fallback_reason": "",
+                    },
+                )
+        elif (
+            module == update_fast.SCRAPE_MODULE
+            and sub == "details"
+            and details_text is not None
+        ):
+            details = tmp_path / "cache/details.jsonl"
+            details.parent.mkdir(parents=True, exist_ok=True)
+            details.write_text(details_text, encoding="utf-8")
+        return fail_rc if sub == fail_step else 0
+
+    monkeypatch.setattr(task_runner, "run_python_module", fake_run)
+    if stub_followup:
+        monkeypatch.setattr(update_fast, "import_details", lambda: 0)
+        monkeypatch.setattr(update_fast, "validate_strict", lambda: 0)
+    return calls
 
 
 def test_task_update_fast_skips_followup_steps_when_no_candidates(
     monkeypatch, tmp_path: Path
 ):
-    calls = []
-    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("NO_NET", raising=False)
+    calls = _install_fake_scrape(
+        monkeypatch, tmp_path, candidates=[], details_text=None
+    )
 
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "detect-changed":
-            write_json(tmp_path / "cache/index_changed.json", [])
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {
-                    "candidate_count": 0,
-                    "total_count": 558,
-                    "fast_path": True,
-                    "fallback_reason": "",
-                },
-            )
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-
-    rc = update_fast.run_update_fast()
-
-    assert rc == 0
-    assert calls == [
-        (
-            "ms_data.scraping.scrape_msdata",
-            (
-                "index",
-                "--url",
-                INDEX_URL,
-                "--out",
-                "cache/index.json",
-                "--ttl",
-                "1h",
-            ),
-        ),
-        (
-            "ms_data.scraping.scrape_msdata",
-            (
-                "detect-changed",
-                "--in",
-                "cache/index.json",
-                "--out",
-                "cache/index_changed.json",
-                "--meta-out",
-                "cache/index_changed_meta.json",
-                "--reports-dir",
-                "reports",
-                "--msdata",
-                "msData.json",
-                "--freshness-window",
-                "1h",
-                "--detail-fetch-state",
-                "cache/detail_fetch_state.json",
-                "--overrides-dir",
-                "data/official_overrides",
-                "--stale-detail-days",
-                "14",
-                "--min-age-coverage",
-                "0.95",
-            ),
-        ),
-    ]
+    assert update_fast.run_update_fast() == 0
+    assert calls == [_EXPECTED_INDEX_CALL, _EXPECTED_DETECT_CHANGED_CALL]
 
 
 def test_task_update_fast_runs_import_and_validate_when_candidates_exist(
     monkeypatch, tmp_path: Path
 ):
-    calls = []
-    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("NO_NET", raising=False)
-
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "detect-changed":
-            write_json(
-                tmp_path / "cache/index_changed.json",
-                [
-                    {
-                        "name": "A",
-                        "change_reasons": ["recent_update"],
-                    },
-                    {
-                        "name": "B",
-                        "change_reasons": ["recent_update"],
-                    },
-                ],
-            )
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {
-                    "candidate_count": 2,
-                    "total_count": 558,
-                    "fast_path": True,
-                    "fallback_reason": "",
-                },
-            )
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "details":
-            details = tmp_path / "cache/details.jsonl"
-            details.parent.mkdir(parents=True, exist_ok=True)
-            details.write_text('{"MS名":"A_LV1"}\n', encoding="utf-8")
-        return 0
-
-    import_called = {"value": False}
-    validate_called = {"value": False}
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-    monkeypatch.setattr(
-        update_fast,
-        "import_details",
-        lambda: import_called.__setitem__("value", True) or 0,
+    calls = _install_fake_scrape(
+        monkeypatch,
+        tmp_path,
+        candidates=[
+            {"name": "A", "change_reasons": ["recent_update"]},
+            {"name": "B", "change_reasons": ["recent_update"]},
+        ],
     )
-    monkeypatch.setattr(
-        update_fast,
-        "validate_strict",
-        lambda: validate_called.__setitem__("value", True) or 0,
-    )
+    import_mock = Mock(return_value=0)
+    validate_mock = Mock(return_value=0)
+    monkeypatch.setattr(update_fast, "import_details", import_mock)
+    monkeypatch.setattr(update_fast, "validate_strict", validate_mock)
 
-    rc = update_fast.run_update_fast()
-
-    assert rc == 0
-    assert import_called["value"] is True
-    assert validate_called["value"] is True
+    assert update_fast.run_update_fast() == 0
+    assert import_mock.call_count == 1
+    assert validate_mock.call_count == 1
     assert calls == [
+        _EXPECTED_INDEX_CALL,
+        _EXPECTED_DETECT_CHANGED_CALL,
         (
-            "ms_data.scraping.scrape_msdata",
-            (
-                "index",
-                "--url",
-                INDEX_URL,
-                "--out",
-                "cache/index.json",
-                "--ttl",
-                "1h",
-            ),
-        ),
-        (
-            "ms_data.scraping.scrape_msdata",
-            (
-                "detect-changed",
-                "--in",
-                "cache/index.json",
-                "--out",
-                "cache/index_changed.json",
-                "--meta-out",
-                "cache/index_changed_meta.json",
-                "--reports-dir",
-                "reports",
-                "--msdata",
-                "msData.json",
-                "--freshness-window",
-                "1h",
-                "--detail-fetch-state",
-                "cache/detail_fetch_state.json",
-                "--overrides-dir",
-                "data/official_overrides",
-                "--stale-detail-days",
-                "14",
-                "--min-age-coverage",
-                "0.95",
-            ),
-        ),
-        (
-            "ms_data.scraping.scrape_msdata",
+            update_fast.SCRAPE_MODULE,
             (
                 "details",
-                "--in",
-                "cache/index_changed.json",
-                "--out",
-                "cache/details.jsonl",
-                "--rate",
-                "2.0",
-                "--limit",
-                "0",
-                "--ttl",
-                "0s",
-                "--detail-fetch-state-out",
-                "cache/detail_fetch_state.json",
-                "--overrides-dir",
-                "data/official_overrides",
+                "--in", "cache/index_changed.json",
+                "--out", "cache/details.jsonl",
+                "--rate", "2.0",
+                "--limit", "0",
+                "--ttl", "0s",
+                "--detail-fetch-state-out", "cache/detail_fetch_state.json",
+                "--overrides-dir", "data/official_overrides",
                 "--changed-only",
             ),
         ),
-    ]
+    ]  # fmt: skip
 
 
 def test_task_update_fast_disables_changed_only_for_index_reasoned_candidates(
     monkeypatch, tmp_path: Path
 ):
-    calls = []
-    monkeypatch.chdir(tmp_path)
+    calls = _install_fake_scrape(
+        monkeypatch,
+        tmp_path,
+        candidates=[
+            {"name": "New Candidate", "change_reasons": ["new_name", "recent_update"]}
+        ],
+        stub_followup=True,
+    )
 
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "detect-changed":
-            write_json(
-                tmp_path / "cache/index_changed.json",
-                [
-                    {
-                        "name": "New Candidate",
-                        "change_reasons": ["new_name", "recent_update"],
-                    }
-                ],
-            )
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {
-                    "candidate_count": 1,
-                    "total_count": 558,
-                    "fast_path": True,
-                    "fallback_reason": "",
-                },
-            )
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "details":
-            details = tmp_path / "cache/details.jsonl"
-            details.parent.mkdir(parents=True, exist_ok=True)
-            details.write_text('{"MS名":"A_LV1"}\n', encoding="utf-8")
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-    monkeypatch.setattr(update_fast, "import_details", lambda: 0)
-    monkeypatch.setattr(update_fast, "validate_strict", lambda: 0)
-
-    rc = update_fast.run_update_fast()
-
-    assert rc == 0
+    assert update_fast.run_update_fast() == 0
     detail_call = calls[-1]
-    assert detail_call[0] == "ms_data.scraping.scrape_msdata"
+    assert detail_call[0] == update_fast.SCRAPE_MODULE
     assert detail_call[1][0] == "details"
     assert "--changed-only" not in detail_call[1]
 
 
 def test_can_use_changed_only_rejects_stale_detail_cache_reason():
     changed_index = [
-        {
-            "name": "A",
-            "change_reasons": ["recent_update", "stale_detail_cache"],
-        }
+        {"name": "A", "change_reasons": ["recent_update", "stale_detail_cache"]}
     ]
-    meta = {"fast_path": True}
-
-    assert can_use_changed_only(changed_index, meta) is False
+    assert can_use_changed_only(changed_index, {"fast_path": True}) is False
 
 
 def test_task_update_fast_disables_changed_only_in_no_network(
     monkeypatch, tmp_path: Path
 ):
-    calls = []
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NO_NET", "1")
+    calls = _install_fake_scrape(
+        monkeypatch,
+        tmp_path,
+        candidates=[{"name": "A", "change_reasons": ["recent_update"]}],
+        stub_followup=True,
+    )
 
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "detect-changed":
-            write_json(
-                tmp_path / "cache/index_changed.json",
-                [{"name": "A", "change_reasons": ["recent_update"]}],
-            )
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {
-                    "candidate_count": 1,
-                    "total_count": 558,
-                    "fast_path": True,
-                    "fallback_reason": "",
-                },
-            )
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "details":
-            details = tmp_path / "cache/details.jsonl"
-            details.parent.mkdir(parents=True, exist_ok=True)
-            details.write_text('{"MS名":"A_LV1"}\n', encoding="utf-8")
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-    monkeypatch.setattr(update_fast, "import_details", lambda: 0)
-    monkeypatch.setattr(update_fast, "validate_strict", lambda: 0)
-
-    rc = update_fast.run_update_fast()
-
-    assert rc == 0
+    assert update_fast.run_update_fast() == 0
     detail_call = calls[-1]
-    assert detail_call[0] == "ms_data.scraping.scrape_msdata"
+    assert detail_call[0] == update_fast.SCRAPE_MODULE
     assert detail_call[1][0] == "details"
     assert "--no-network" in detail_call[1]
     assert "--changed-only" not in detail_call[1]
@@ -307,67 +188,34 @@ def test_task_update_fast_disables_changed_only_in_no_network(
 def test_task_update_fast_fails_when_detect_changed_outputs_are_invalid(
     monkeypatch, tmp_path: Path
 ):
-    monkeypatch.chdir(tmp_path)
-
-    def fake_run_python_module(module: str, *args: str) -> int:
-        if module == "ms_data.scraping.scrape_msdata" and args[0] == "detect-changed":
-            path = tmp_path / "cache/index_changed_meta.json"
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text("{invalid", encoding="utf-8")
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-
-    rc = update_fast.run_update_fast()
-
-    assert rc == 1
+    _install_fake_scrape(monkeypatch, tmp_path, raw_meta="{invalid", details_text=None)
+    assert update_fast.run_update_fast() == 1
 
 
-def test_task_detect_changed_passes_revalidate_flag(monkeypatch, tmp_path: Path):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("REVALIDATE", "1")
-    calls = []
+@pytest.mark.parametrize(
+    ("revalidate_env", "expect_flag"),
+    [("1", True), (None, False)],
+    ids=["enabled", "default_omitted"],
+)
+def test_task_detect_changed_revalidate_flag(
+    monkeypatch, tmp_path: Path, revalidate_env, expect_flag
+):
+    if revalidate_env is None:
+        monkeypatch.delenv("REVALIDATE", raising=False)
+    else:
+        monkeypatch.setenv("REVALIDATE", revalidate_env)
+    calls = _install_fake_scrape(monkeypatch, tmp_path, details_text=None)
 
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-
-    rc = update_fast.run_detect_changed()
-
-    assert rc == 0
-    assert calls[0][0] == "ms_data.scraping.scrape_msdata"
-    assert "--revalidate" in calls[0][1]
+    assert update_fast.run_detect_changed() == 0
+    assert calls[0][0] == update_fast.SCRAPE_MODULE
+    assert ("--revalidate" in calls[0][1]) is expect_flag
     assert "--force-full" not in calls[0][1]
 
 
-def test_task_detect_changed_omits_revalidate_flag_by_default(
-    monkeypatch, tmp_path: Path
-):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("REVALIDATE", raising=False)
-    calls = []
-
-    def fake_run_python_module(module: str, *args: str) -> int:
-        calls.append((module, args))
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
-
-    rc = update_fast.run_detect_changed()
-
-    assert rc == 0
-    assert "--revalidate" not in calls[0][1]
-
-
 def test_empty_fetch_preserves_snapshot_inputs_without_import(monkeypatch, tmp_path):
-    import tarfile
-
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("REPORT_DATE", "20260930")
     monkeypatch.setenv("RAW_SNAPSHOT_FILE", "snapshot.tar.xz")
-    from ms_data.pipeline import generate_provenance
 
     write_json(Path("msData.json"), [{"MS名": "保持_LV1", "HP": 10000}])
     before = Path("msData.json").read_bytes()
@@ -376,7 +224,7 @@ def test_empty_fetch_preserves_snapshot_inputs_without_import(monkeypatch, tmp_p
     diff.write_text("差分なし\n", encoding="utf-8")
 
     def fake_run(module, *args):
-        if module != "ms_data.scraping.scrape_msdata":
+        if module != update_fast.SCRAPE_MODULE:
             assert module == "ms_data.pipeline.generate_provenance"
             return generate_provenance.main(list(args))
         if args[0] == "index":
@@ -413,7 +261,7 @@ def test_empty_fetch_preserves_snapshot_inputs_without_import(monkeypatch, tmp_p
         if old is not None:
             write_json(Path("cache/details.json"), old)
         assert update_fast.run_update_fast() == 0
-        assert json.loads(Path("cache/details.json").read_text(encoding="utf-8")) == []
+        assert read_json(Path("cache/details.json")) == []
         assert Path("msData.json").read_bytes() == before
         assert tasks.task_snapshot() == 0
         with tarfile.open("snapshot.tar.xz") as archive:
@@ -429,61 +277,38 @@ def test_empty_fetch_preserves_snapshot_inputs_without_import(monkeypatch, tmp_p
         ("detect-changed", 4, ["index", "detect-changed"]),
         ("details", 5, ["index", "detect-changed", "details"]),
     ],
+    ids=["index_fails", "detect_changed_fails", "details_fails"],
 )
 def test_update_fast_stops_on_step_failure(
     monkeypatch, tmp_path: Path, failing_step: str, expected_rc: int, expected_calls
 ):
-    monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("NO_NET", raising=False)
-    seen: list[str] = []
-
-    def fake_run(module: str, *args: str) -> int:
-        assert module == update_fast.SCRAPE_MODULE
-        sub = args[0]
-        seen.append(sub)
-        if sub == "detect-changed" and failing_step != "detect-changed":
-            write_json(
-                tmp_path / "cache/index_changed.json",
-                [{"name": "A", "change_reasons": ["recent_update"]}],
-            )
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {"candidate_count": 1, "fast_path": True},
-            )
-        return expected_rc if sub == failing_step else 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run)
+    calls = _install_fake_scrape(
+        monkeypatch,
+        tmp_path,
+        candidates=[{"name": "A", "change_reasons": ["recent_update"]}],
+        details_text=None,
+        fail_step=failing_step,
+        fail_rc=expected_rc,
+    )
 
     assert tasks.main(["update-fast"]) == expected_rc
-    assert seen == expected_calls
+    assert all(module == update_fast.SCRAPE_MODULE for module, _ in calls)
+    assert [args[0] for _, args in calls] == expected_calls
 
 
 def test_update_fast_passes_force_full_and_propagates_import_or_validate_error(
     monkeypatch, tmp_path: Path
 ):
-    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("FORCE_FULL", "1")
-    calls: list[tuple[str, tuple[str, ...]]] = []
-
-    def fake_run(module: str, *args: str) -> int:
-        calls.append((module, args))
-        if module == update_fast.SCRAPE_MODULE and args[0] == "detect-changed":
-            write_json(
-                tmp_path / "cache/index_changed.json",
-                [{"name": "A", "change_reasons": ["force_full"]}],
-            )
-            write_json(
-                tmp_path / "cache/index_changed_meta.json",
-                {"candidate_count": 1, "fast_path": False},
-            )
-        elif module == update_fast.SCRAPE_MODULE and args[0] == "details":
-            details = tmp_path / "cache/details.jsonl"
-            details.parent.mkdir(parents=True, exist_ok=True)
-            details.write_text('{"MS名": "A_LV1"}\n', encoding="utf-8")
-        return 0
-
-    monkeypatch.setattr(task_runner, "run_python_module", fake_run)
+    calls = _install_fake_scrape(
+        monkeypatch,
+        tmp_path,
+        candidates=[{"name": "A", "change_reasons": ["force_full"]}],
+        fast_path=False,
+    )
     monkeypatch.setattr(update_fast, "import_details", lambda: 6)
+
     assert update_fast.run_update_fast() == 6
     detect_call = next(c for c in calls if c[1][0] == "detect-changed")
     assert "--force-full" in detect_call[1]
