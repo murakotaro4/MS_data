@@ -1,54 +1,66 @@
 """fullst の points 処理に関するテスト（数値/ハイフン/空セル/ソート）"""
 
+import pytest
+
 import ms_data.scraping.scrape_msdata as sm
 
+_BASE_STATS: tuple[tuple[str, int, int], ...] = (
+    ("機体HP", 10000, 1000),
+    ("スピード", 120, 0),
+    ("スラスター", 60, 2),
+    ("高速移動", 180, 2),
+    ("射撃補正", 15, 2),
+    ("格闘補正", 10, 2),
+    ("耐ビーム補正", 8, 1),
+    ("耐実弾補正", 10, 1),
+    ("耐格闘補正", 6, 1),
+    ("旋回（地上）[度/秒]", 75, 1),
+)
+_BASE_SLOTS: tuple[tuple[str, int, int], ...] = (
+    ("近距離", 8, 1),
+    ("中距離", 6, 1),
+    ("遠距離", 4, 1),
+)
 
-def _make_html_with_fullst(fullst_rows: str) -> str:
-    """強化リスト情報テーブルを含む最小限のHTMLを生成する。
 
-    Args:
-        fullst_rows: 強化リストテーブルの <tr> 要素群（文字列）
+def _render_level_rows(specs: tuple[tuple[str, int, int], ...], lv_range: range) -> str:
+    return "\n".join(
+        f"<tr><th>{label}</th>"
+        + "".join(f"<td>{base + step * (lv - 1)}</td>" for lv in lv_range)
+        + "</tr>"
+        for label, base, step in specs
+    )
 
-    Returns:
-        parse_details に渡せる完全なHTML文字列
-    """
+
+def _make_html_with_fullst(
+    fullst_rows: str,
+    *,
+    levels: int = 1,
+    header_row: str | None = None,
+) -> str:
+    """強化リスト情報テーブルを含む最小限のHTMLを生成する。"""
+    lv_range = range(1, levels + 1)
+    lv_headers = "".join(f"<th>LV{lv}</th>" for lv in lv_range)
+    fullst_header = (
+        header_row
+        if header_row is not None
+        else f"<tr><th>強化リスト名</th><th>リストLv</th>{lv_headers}<th>効果</th></tr>"
+    )
     return f"""
     <html><head><title>テスト機体</title></head>
     <body>
       <div id="table_hanyou">
         <table>
-          <thead>
-            <tr><th></th><th>LV1</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td></tr>
-            <tr><th>スピード</th><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td></tr>
-            <tr><th>高速移動</th><td>180</td></tr>
-            <tr><th>射撃補正</th><td>15</td></tr>
-            <tr><th>格闘補正</th><td>10</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td></tr>
-          </tbody>
+          <thead><tr><th></th>{lv_headers}</tr></thead>
+          <tbody>{_render_level_rows(_BASE_STATS, lv_range)}</tbody>
         </table>
       </div>
       <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td></tr>
-        <tr><th>中距離</th><td>6</td></tr>
-        <tr><th>遠距離</th><td>4</td></tr>
-      </table>
+      <table>{_render_level_rows(_BASE_SLOTS, lv_range)}</table>
 
       <h2>強化リスト情報</h2>
       <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>効果</th>
-        </tr>
+        {fullst_header}
         {fullst_rows}
       </table>
 
@@ -58,275 +70,101 @@ def _make_html_with_fullst(fullst_rows: str) -> str:
     """
 
 
-def test_fullst_with_numeric_points():
-    """数値が入っている場合 → points: 数値（例: 2580）"""
-    html = _make_html_with_fullst(
-        """
-        <tr><th>HP強化</th><th>Lv1</th><td>2580</td><td>効果:+500</td></tr>
-    """
-    )
-    per_level = sm.parse_details(html)
+@pytest.mark.parametrize(
+    ("row_html", "expected_entry"),
+    [
+        (
+            "<tr><th>HP強化</th><th>Lv1</th><td>2580</td><td>効果:+500</td></tr>",
+            {"name": "HP強化", "level": 1, "points": 2580},
+        ),
+        (
+            "<tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>効果:+500</td></tr>",
+            {"name": "強行出撃", "level": 1, "points": None},
+        ),
+    ],
+    ids=["numeric_points", "strong_sortie_hyphen"],
+)
+def test_fullst_single_entry(row_html, expected_entry):
+    """数値セル、および強行出撃のハイフン（-）は fullst 項目として採用される。"""
+    per_level = sm.parse_details(_make_html_with_fullst(row_html))
 
     assert 1 in per_level
-    rec = per_level[1]
-    assert "fullst" in rec
-    assert len(rec["fullst"]) == 1
-    assert rec["fullst"][0]["name"] == "HP強化"
-    assert rec["fullst"][0]["level"] == 1
-    assert rec["fullst"][0]["points"] == 2580
+    assert per_level[1]["fullst"] == [expected_entry]
 
 
-def test_fullst_with_hyphen_strong_sortie():
-    """強行出撃のみ、ハイフン（-）は points: None で採用される。"""
-    html = _make_html_with_fullst(
-        """
-        <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>効果:+500</td></tr>
-    """
-    )
-    per_level = sm.parse_details(html)
+@pytest.mark.parametrize(
+    "row_html",
+    [
+        "<tr><th>HP強化</th><th>Lv1</th><td>-</td><td>効果:+500</td></tr>",
+        "<tr><th>スピード強化</th><th>Lv1</th><td></td><td>効果:+2</td></tr>",
+    ],
+    ids=["non_special_hyphen", "empty_cell"],
+)
+def test_fullst_excludes_non_special_without_points(row_html):
+    """強行出撃以外のハイフン（-）や空セルは fullst に含めない。"""
+    per_level = sm.parse_details(_make_html_with_fullst(row_html))
 
     assert 1 in per_level
-    rec = per_level[1]
-    # 強行出撃のみ points: None を許可
-    fullst = rec.get("fullst", [])
-    assert len(fullst) == 1
-    assert fullst[0]["name"] == "強行出撃"
-    assert fullst[0]["level"] == 1
-    assert fullst[0]["points"] is None
-
-
-def test_fullst_with_hyphen_non_special():
-    """ハイフン（-）は強行出撃以外では fullst に含めない。"""
-    html = _make_html_with_fullst(
-        """
-        <tr><th>HP強化</th><th>Lv1</th><td>-</td><td>効果:+500</td></tr>
-    """
-    )
-    per_level = sm.parse_details(html)
-
-    assert 1 in per_level
-    rec = per_level[1]
-    assert "fullst" not in rec
-
-
-def test_fullst_with_empty_cell():
-    """空セルは（強行出撃以外） fullst に含めない。"""
-    html = _make_html_with_fullst(
-        """
-        <tr><th>スピード強化</th><th>Lv1</th><td></td><td>効果:+2</td></tr>
-    """
-    )
-    per_level = sm.parse_details(html)
-
-    assert 1 in per_level
-    rec = per_level[1]
-    assert "fullst" not in rec
+    assert "fullst" not in per_level[1]
 
 
 def test_fullst_sort_none_first():
-    """None と数値が混在する場合のソート確認。
-
-    実装では points: None を先頭に、その後数値を昇順でソートする。
-    points: None は強行出撃のみ許可される。
-    """
-    # 数値あり・強行出撃（ハイフン）・数値あり の混在
+    """None（強行出撃のみ）を先頭に、その後 points 昇順でソートする。"""
     html = _make_html_with_fullst(
         """
         <tr><th>HP強化</th><th>Lv1</th><td>3000</td><td>効果:+500</td></tr>
         <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>効果:+2</td></tr>
         <tr><th>スラスター強化</th><th>Lv1</th><td>1000</td><td>効果:+5</td></tr>
-    """
+        """
     )
     per_level = sm.parse_details(html)
 
     assert 1 in per_level
-    rec = per_level[1]
-    assert "fullst" in rec
-    assert len(rec["fullst"]) == 3
-
-    # points: None が先頭、その後数値が昇順
-    points_list = [e["points"] for e in rec["fullst"]]
-    assert points_list == [None, 1000, 3000]
-
-    # 名前も確認（None が先頭なので強行出撃が最初）
-    names = [e["name"] for e in rec["fullst"]]
-    assert names == ["強行出撃", "スラスター強化", "HP強化"]
+    fullst = per_level[1]["fullst"]
+    assert [e["points"] for e in fullst] == [None, 1000, 3000]
+    assert [e["name"] for e in fullst] == ["強行出撃", "スラスター強化", "HP強化"]
 
 
 def test_fullst_fallback_with_none_points():
-    """明示的な '-' は前Lv補完せず、当該Lvの fullst から除外する。
-
-    LV1 には fullst 数値があり、LV2 には '-' が明示されている場合、
-    LV2 に LV1 の構造を points: None でコピーしない。
-    """
-    # LV1 と LV2 両方を含むHTML
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td><td>11000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td><td>62</td></tr>
-            <tr><th>高速移動</th><td>180</td><td>182</td></tr>
-            <tr><th>射撃補正</th><td>15</td><td>17</td></tr>
-            <tr><th>格闘補正</th><td>10</td><td>12</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td><td>9</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td><td>11</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td><td>7</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td><td>76</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td><td>9</td></tr>
-        <tr><th>中距離</th><td>6</td><td>7</td></tr>
-        <tr><th>遠距離</th><td>4</td><td>5</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    """明示的な '-' は前Lv補完せず、当該Lvの fullst から除外する。"""
+    html = _make_html_with_fullst(
+        """
         <tr><th>HP強化</th><th>Lv1</th><td>2000</td><td>-</td><td>効果:+500</td></tr>
         <tr><th>HP強化</th><th>Lv2</th><td>4000</td><td>-</td><td>効果:+1000</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
-    # LV1 には数値あり
-    assert 1 in per_level
-    assert "fullst" in per_level[1]
-    lv1_fullst = per_level[1]["fullst"]
-    assert len(lv1_fullst) == 2
-    assert lv1_fullst[0]["points"] == 2000
-    assert lv1_fullst[1]["points"] == 4000
-
-    # LV2 は '-' が明示されているため、前Lvの構造を補完しない
-    assert 2 in per_level
+    assert 1 in per_level and 2 in per_level
+    assert [e["points"] for e in per_level[1]["fullst"]] == [2000, 4000]
     assert "fullst" not in per_level[2]
 
 
 def test_fullst_skip_missing_points_per_level():
     """同じリストでも該当LVのpointsが無い場合は採用しない（強行出撃を除く）。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td><td>11000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td><td>62</td></tr>
-            <tr><th>高速移動</th><td>180</td><td>182</td></tr>
-            <tr><th>射撃補正</th><td>15</td><td>17</td></tr>
-            <tr><th>格闘補正</th><td>10</td><td>12</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td><td>9</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td><td>11</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td><td>7</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td><td>76</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td><td>9</td></tr>
-        <tr><th>中距離</th><td>6</td><td>7</td></tr>
-        <tr><th>遠距離</th><td>4</td><td>5</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    html = _make_html_with_fullst(
+        """
         <tr><th>HP強化</th><th>Lv1</th><td>2000</td><td>-</td><td>効果:+500</td></tr>
         <tr><th>AD-FCS</th><th>Lv1</th><td>1000</td><td>1100</td><td>効果:+5</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
     assert 2 in per_level
-    fullst = per_level[2].get("fullst", [])
-    # LV2 では points がある行のみ採用
-    assert len(fullst) == 1
-    assert fullst[0]["name"] == "AD-FCS"
-    assert fullst[0]["points"] == 1100
+    assert per_level[2]["fullst"] == [{"name": "AD-FCS", "level": 1, "points": 1100}]
 
 
 def test_fullst_fallback_when_upper_level_cells_are_blank():
     """上位Lvの強化値セルが空欄の場合、直前Lvの構成を points: None で補完する。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td><td>11000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td><td>62</td></tr>
-            <tr><th>高速移動</th><td>180</td><td>182</td></tr>
-            <tr><th>射撃補正</th><td>15</td><td>17</td></tr>
-            <tr><th>格闘補正</th><td>10</td><td>12</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td><td>9</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td><td>11</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td><td>7</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td><td>76</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td><td>9</td></tr>
-        <tr><th>中距離</th><td>6</td><td>7</td></tr>
-        <tr><th>遠距離</th><td>4</td><td>5</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    html = _make_html_with_fullst(
+        """
         <tr><th>シールド構造強化</th><th>Lv1</th><td>450</td><td></td><td>効果:+100</td></tr>
         <tr><th>複合拡張パーツスロット</th><th>Lv1</th><td>910</td><td></td><td>効果:+1</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
     assert per_level[1]["fullst"] == [
@@ -341,105 +179,31 @@ def test_fullst_fallback_when_upper_level_cells_are_blank():
 
 def test_fullst_strong_sortie_stays_first_when_mixed_with_fallback():
     """強行出撃と前Lv補完が混在する場合も、強行出撃を先頭に保つ。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td><td>11000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td><td>62</td></tr>
-            <tr><th>高速移動</th><td>180</td><td>182</td></tr>
-            <tr><th>射撃補正</th><td>15</td><td>17</td></tr>
-            <tr><th>格闘補正</th><td>10</td><td>12</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td><td>9</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td><td>11</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td><td>7</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td><td>76</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td><td>9</td></tr>
-        <tr><th>中距離</th><td>6</td><td>7</td></tr>
-        <tr><th>遠距離</th><td>4</td><td>5</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    html = _make_html_with_fullst(
+        """
         <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>-</td><td>効果:+500</td></tr>
         <tr><th>AD-PA</th><th>Lv1</th><td>450</td><td></td><td>効果:+1</td></tr>
         <tr><th>冷却補助システム</th><th>Lv1</th><td>910</td><td></td><td>効果:+2</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
-    assert [e["name"] for e in per_level[2]["fullst"]] == [
-        "強行出撃",
-        "AD-PA",
-        "冷却補助システム",
-    ]
-    assert all(e["points"] is None for e in per_level[2]["fullst"])
+    lv2_fullst = per_level[2]["fullst"]
+    assert [e["name"] for e in lv2_fullst] == ["強行出撃", "AD-PA", "冷却補助システム"]
+    assert all(e["points"] is None for e in lv2_fullst)
 
 
 def test_fullst_same_section_upgrade_does_not_copy_previous_level():
     """同じ通常枠で上位リストLvが明記された場合、旧Lvを null 補完しない。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>10000</td><td>11000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>60</td><td>62</td></tr>
-            <tr><th>高速移動</th><td>180</td><td>182</td></tr>
-            <tr><th>射撃補正</th><td>15</td><td>17</td></tr>
-            <tr><th>格闘補正</th><td>10</td><td>12</td></tr>
-            <tr><th>耐ビーム補正</th><td>8</td><td>9</td></tr>
-            <tr><th>耐実弾補正</th><td>10</td><td>11</td></tr>
-            <tr><th>耐格闘補正</th><td>6</td><td>7</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>75</td><td>76</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>8</td><td>9</td></tr>
-        <tr><th>中距離</th><td>6</td><td>7</td></tr>
-        <tr><th>遠距離</th><td>4</td><td>5</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr><th>リスト名</th><th>Lv</th><th>Lv1</th><th>Lv2</th><th>効果</th></tr>
+    html = _make_html_with_fullst(
+        """
         <tr><th>AD-FCS</th><th>Lv1</th><td>100</td><td></td><td>射撃補正が1増加</td></tr>
         <tr><th>Lv2</th><td></td><td>200</td><td>射撃補正が2増加</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+        header_row="<tr><th>リスト名</th><th>Lv</th><th>Lv1</th><th>Lv2</th><th>効果</th></tr>",
+    )
     per_level = sm.parse_details(html)
 
     assert per_level[1]["fullst"] == [{"name": "AD-FCS", "level": 1, "points": 100}]
@@ -448,185 +212,59 @@ def test_fullst_same_section_upgrade_does_not_copy_previous_level():
 
 def test_fullst_fallback_when_level_cells_are_missing():
     """当該LV列セルが欠落している場合は直前LVの構成で補完する。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>28000</td><td>29000</td></tr>
-            <tr><th>スピード</th><td>125</td><td>125</td></tr>
-            <tr><th>スラスター</th><td>80</td><td>82</td></tr>
-            <tr><th>高速移動</th><td>220</td><td>222</td></tr>
-            <tr><th>射撃補正</th><td>35</td><td>37</td></tr>
-            <tr><th>格闘補正</th><td>30</td><td>32</td></tr>
-            <tr><th>耐ビーム補正</th><td>30</td><td>32</td></tr>
-            <tr><th>耐実弾補正</th><td>26</td><td>28</td></tr>
-            <tr><th>耐格闘補正</th><td>28</td><td>30</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>66</td><td>66</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>16</td><td>18</td></tr>
-        <tr><th>中距離</th><td>24</td><td>26</td></tr>
-        <tr><th>遠距離</th><td>8</td><td>10</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    # LV2 列の <td> が丸ごと欠落している表（LV1 と効果の 2 セルのみ）
+    html = _make_html_with_fullst(
+        """
         <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>効果:+500</td></tr>
         <tr><th>AD-PA</th><th>Lv1</th><td>2780</td><td>効果:+3</td></tr>
         <tr><th>冷却補助システム</th><th>Lv1</th><td>3640</td><td>効果:+5</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
     assert 1 in per_level and 2 in per_level
-    lv1_fullst = per_level[1].get("fullst", [])
-    lv2_fullst = per_level[2].get("fullst", [])
-
-    assert len(lv1_fullst) == 3
+    lv1_fullst = per_level[1]["fullst"]
+    lv2_fullst = per_level[2]["fullst"]
     assert [e["name"] for e in lv1_fullst] == ["強行出撃", "AD-PA", "冷却補助システム"]
-
-    assert len(lv2_fullst) == 3
     assert [e["name"] for e in lv2_fullst] == [e["name"] for e in lv1_fullst]
     assert all(e["points"] is None for e in lv2_fullst)
 
 
 def test_fullst_when_current_level_is_only_strong_sortie():
     """当該LVが強行出撃のみの場合、非特殊行を前Lvから補完しない。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>28000</td><td>29000</td></tr>
-            <tr><th>スピード</th><td>125</td><td>125</td></tr>
-            <tr><th>スラスター</th><td>80</td><td>82</td></tr>
-            <tr><th>高速移動</th><td>220</td><td>222</td></tr>
-            <tr><th>射撃補正</th><td>35</td><td>37</td></tr>
-            <tr><th>格闘補正</th><td>30</td><td>32</td></tr>
-            <tr><th>耐ビーム補正</th><td>30</td><td>32</td></tr>
-            <tr><th>耐実弾補正</th><td>26</td><td>28</td></tr>
-            <tr><th>耐格闘補正</th><td>28</td><td>30</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>66</td><td>66</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>16</td><td>18</td></tr>
-        <tr><th>中距離</th><td>24</td><td>26</td></tr>
-        <tr><th>遠距離</th><td>8</td><td>10</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
+    html = _make_html_with_fullst(
+        """
         <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>-</td><td>効果:+500</td></tr>
         <tr><th>AD-PA</th><th>Lv1</th><td>2780</td><td>-</td><td>効果:+3</td></tr>
         <tr><th>冷却補助システム</th><th>Lv1</th><td>3640</td><td>-</td><td>効果:+5</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+        """,
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
     assert 1 in per_level and 2 in per_level
-    lv1_fullst = per_level[1].get("fullst", [])
-    lv2_fullst = per_level[2].get("fullst", [])
-
-    assert len(lv1_fullst) == 3
-    assert [e["name"] for e in lv1_fullst] == ["強行出撃", "AD-PA", "冷却補助システム"]
-
-    assert len(lv2_fullst) == 1
-    assert lv2_fullst[0]["name"] == "強行出撃"
-    assert lv2_fullst[0]["points"] is None
+    assert [e["name"] for e in per_level[1]["fullst"]] == [
+        "強行出撃",
+        "AD-PA",
+        "冷却補助システム",
+    ]
+    assert per_level[2]["fullst"] == [{"name": "強行出撃", "level": 1, "points": None}]
 
 
 def test_fullst_only_strong_sortie_remains_single_entry():
     """強行出撃のみが正しいケースはそのまま維持する。"""
-    html = """
-    <html><head><title>テスト機体</title></head>
-    <body>
-      <div id="table_hanyou">
-        <table>
-          <thead>
-            <tr><th></th><th>LV1</th><th>LV2</th></tr>
-          </thead>
-          <tbody>
-            <tr><th>機体HP</th><td>25000</td><td>26000</td></tr>
-            <tr><th>スピード</th><td>120</td><td>120</td></tr>
-            <tr><th>スラスター</th><td>75</td><td>77</td></tr>
-            <tr><th>高速移動</th><td>215</td><td>217</td></tr>
-            <tr><th>射撃補正</th><td>28</td><td>30</td></tr>
-            <tr><th>格闘補正</th><td>26</td><td>28</td></tr>
-            <tr><th>耐ビーム補正</th><td>26</td><td>28</td></tr>
-            <tr><th>耐実弾補正</th><td>24</td><td>26</td></tr>
-            <tr><th>耐格闘補正</th><td>24</td><td>26</td></tr>
-            <tr><th>旋回（地上）[度/秒]</th><td>64</td><td>64</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <h3>パーツスロット</h3>
-      <table>
-        <tr><th>近距離</th><td>12</td><td>14</td></tr>
-        <tr><th>中距離</th><td>20</td><td>22</td></tr>
-        <tr><th>遠距離</th><td>8</td><td>10</td></tr>
-      </table>
-
-      <h2>強化リスト情報</h2>
-      <table>
-        <tr>
-          <th>強化リスト名</th>
-          <th>リストLv</th>
-          <th>LV1</th>
-          <th>LV2</th>
-          <th>効果</th>
-        </tr>
-        <tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>-</td><td>効果:+500</td></tr>
-      </table>
-
-      <div id="label_sortie_G_S"></div>
-      <div id="label_env_G_S"></div>
-    </body></html>
-    """
+    html = _make_html_with_fullst(
+        "<tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>-</td><td>効果:+500</td></tr>",
+        levels=2,
+    )
     per_level = sm.parse_details(html)
 
     assert 1 in per_level and 2 in per_level
     for lv in (1, 2):
-        fullst = per_level[lv].get("fullst", [])
-        assert len(fullst) == 1
-        assert fullst[0]["name"] == "強行出撃"
-        assert fullst[0]["points"] is None
+        assert per_level[lv]["fullst"] == [
+            {"name": "強行出撃", "level": 1, "points": None}
+        ]
 
 
 def test_fullst_row_helpers_split_headers_and_cells():

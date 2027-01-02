@@ -1,10 +1,140 @@
 import argparse
 import json
 from pathlib import Path
+from typing import Any
+
+import pytest
 
 import ms_data.scraping.scrape_msdata as sm
 
 from helpers import write_json
+
+
+def _page_url(page_id: int) -> str:
+    return f"https://w.atwiki.jp/battle-operation2/pages/{page_id}.html"
+
+
+def _index_item(
+    name: str,
+    page_id: int,
+    *,
+    cost: int | None = 300,
+    attr: str | None = "汎用",
+    age_days: int = 30,
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "url": _page_url(page_id),
+        "cost": cost,
+        "属性": attr,
+        "updated_age_text": f"{age_days}d",
+        "updated_age_seconds": age_days * 86400,
+    }
+
+
+def _msdata_entry(
+    page_id: int, *, cost: int = 300, attr: str = "汎用"
+) -> dict[str, Any]:
+    return {"cost": cost, "attr": attr, "wiki_url": _page_url(page_id)}
+
+
+def _msdata_record(
+    name: str, page_id: int, *, cost: int = 300, attr: str = "汎用"
+) -> dict[str, Any]:
+    return {
+        "MS名": f"{name}_LV1",
+        "コスト": cost,
+        "属性": attr,
+        "wiki_url": _page_url(page_id),
+    }
+
+
+def _fetch_state(page_timestamps: dict[int, str]) -> dict[str, dict[str, str]]:
+    return {_page_url(pid): {"fetched_at": ts} for pid, ts in page_timestamps.items()}
+
+
+def _select_changed(
+    items: list[dict[str, Any]],
+    *,
+    now: str,
+    previous_generated_at: str | None = None,
+    previous_msdata_index: dict[str, dict[str, Any]] | None = None,
+    freshness_window_seconds: int = 3600,
+    min_age_coverage: float = 0.95,
+    **kwargs: Any,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    return sm.select_changed_index_items(
+        items,
+        previous_generated_at=(
+            sm.parse_iso_datetime(previous_generated_at)
+            if previous_generated_at is not None
+            else None
+        ),
+        previous_msdata_index=previous_msdata_index or {},
+        now=sm.parse_iso_datetime(now),
+        freshness_window_seconds=freshness_window_seconds,
+        min_age_coverage=min_age_coverage,
+        **kwargs,
+    )
+
+
+def _run_cmd_detect_changed(
+    tmp_path: Path,
+    items: list[dict[str, Any]],
+    *,
+    msdata: list[dict[str, Any]] | None = None,
+    provenance: dict[str, Any] | str | None = None,
+    explicit_provenance: bool = False,
+    detail_fetch_state: dict[int, str] | None = None,
+    now: str = "2026-03-07T14:47:11Z",
+    revalidate: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    cache = tmp_path / "cache"
+    reports_dir = tmp_path / "reports"
+    index_path, out_path, meta_path = (
+        cache / "index.json",
+        cache / "index_changed.json",
+        cache / "index_changed_meta.json",
+    )
+    msdata_path = tmp_path / "msData.json"
+    write_json(index_path, items)
+    write_json(msdata_path, msdata or [])
+
+    previous_provenance = ""
+    if provenance is not None:
+        prov_path = reports_dir / "provenance_20260305.json"
+        if isinstance(provenance, str):
+            prov_path.parent.mkdir(parents=True, exist_ok=True)
+            prov_path.write_text(provenance, encoding="utf-8")
+        else:
+            write_json(prov_path, provenance)
+        if explicit_provenance:
+            previous_provenance = str(prov_path)
+
+    ns = argparse.Namespace(
+        input=str(index_path),
+        out=str(out_path),
+        meta_out=str(meta_path),
+        reports_dir=str(reports_dir),
+        previous_provenance=previous_provenance,
+        msdata=str(msdata_path),
+        freshness_window="1h",
+        min_age_coverage=0.95,
+        force_full=False,
+        now=now,
+    )
+    if revalidate:
+        ns.revalidate = True
+    if detail_fetch_state is not None:
+        state_path = cache / "detail_fetch_state.json"
+        write_json(state_path, {"items": _fetch_state(detail_fetch_state)})
+        ns.detail_fetch_state = str(state_path)
+
+    assert sm.cmd_detect_changed(ns) == 0
+    return (
+        json.loads(out_path.read_text(encoding="utf-8")),
+        json.loads(meta_path.read_text(encoding="utf-8")),
+    )
 
 
 def test_parse_index_extracts_updated_age_metadata():
@@ -20,12 +150,10 @@ def test_parse_index_extracts_updated_age_metadata():
     </body></html>
     """
 
-    items = sm.parse_index(html)
-
-    assert items == [
+    assert sm.parse_index(html) == [
         {
             "name": "ザクⅡ",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/343.html",
+            "url": _page_url(343),
             "page_id": 343,
             "cost": 100,
             "属性": "汎用",
@@ -34,7 +162,7 @@ def test_parse_index_extracts_updated_age_metadata():
         },
         {
             "name": "ジム",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/341.html",
+            "url": _page_url(341),
             "page_id": 341,
             "cost": 100,
             "属性": "汎用",
@@ -72,7 +200,7 @@ def test_parse_index_includes_steam_limited_entries():
         "ゴッドガンダム",
         "ウイングガンダムゼロ",
     ]
-    assert items[1]["url"] == "https://w.atwiki.jp/battle-operation2/pages/5529.html"
+    assert items[1]["url"] == _page_url(5529)
     assert items[1]["cost"] is None
     assert items[1]["属性"] is None
     assert items[1]["updated_age_text"] == "43d"
@@ -86,30 +214,11 @@ def test_parse_iso_datetime_assumes_utc_for_naive_timestamp():
 
 
 def test_select_changed_index_items_ignores_unknown_cost_and_attr():
-    items = [
-        {
-            "name": "フリーダムガンダム",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/5529.html",
-            "cost": None,
-            "属性": None,
-            "updated_age_text": "43d",
-            "updated_age_seconds": 43 * 86400,
-        }
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=sm.parse_iso_datetime("2026-04-11T09:00:00Z"),
-        previous_msdata_index={
-            "フリーダムガンダム": {
-                "cost": 700,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5529.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-04-12T09:00:00Z"),
-        freshness_window_seconds=3600,
-        min_age_coverage=0.95,
+    selected, meta = _select_changed(
+        [_index_item("フリーダムガンダム", 5529, cost=None, attr=None, age_days=43)],
+        previous_generated_at="2026-04-11T09:00:00Z",
+        previous_msdata_index={"フリーダムガンダム": _msdata_entry(5529, cost=700)},
+        now="2026-04-12T09:00:00Z",
     )
 
     assert selected == []
@@ -117,229 +226,94 @@ def test_select_changed_index_items_ignores_unknown_cost_and_attr():
     assert meta["reason_counts"] == {}
 
 
-def test_select_changed_index_items_selects_stale_detail_cache():
-    items = [
-        {
-            "name": "ギャプランTR-5",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            "cost": 500,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        }
-    ]
+@pytest.mark.parametrize(
+    ("fetched_at", "expected_names", "expected_reasons"),
+    [
+        ("2026-04-01T09:00:00Z", ["ギャプランTR-5"], {"stale_detail_cache": 1}),
+        ("2026-04-20T09:00:00Z", [], {}),
+        (None, ["ギャプランTR-5"], {"stale_detail_cache": 1}),
+    ],
+    ids=["stale_detail_cache", "fresh_detail_cache", "missing_detail_fetch_history"],
+)
+def test_select_changed_index_items_detail_cache_staleness(
+    fetched_at, expected_names, expected_reasons
+):
+    detail_state = _fetch_state({5254: fetched_at}) if fetched_at is not None else {}
 
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=sm.parse_iso_datetime("2026-04-20T09:00:00Z"),
-        previous_msdata_index={
-            "ギャプランTR-5": {
-                "cost": 500,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-04-23T09:00:00Z"),
-        freshness_window_seconds=3600,
-        min_age_coverage=0.95,
-        detail_fetch_state={
-            "https://w.atwiki.jp/battle-operation2/pages/5254.html": {
-                "fetched_at": "2026-04-01T09:00:00Z"
-            }
-        },
+    selected, meta = _select_changed(
+        [_index_item("ギャプランTR-5", 5254, cost=500, age_days=30)],
+        previous_generated_at="2026-04-20T09:00:00Z",
+        previous_msdata_index={"ギャプランTR-5": _msdata_entry(5254, cost=500)},
+        now="2026-04-23T09:00:00Z",
+        detail_fetch_state=detail_state,
         stale_detail_seconds=14 * 86400,
     )
 
-    assert [item["name"] for item in selected] == ["ギャプランTR-5"]
-    assert selected[0]["change_reasons"] == ["stale_detail_cache"]
-    assert meta["candidate_count"] == 1
-    assert meta["reason_counts"] == {"stale_detail_cache": 1}
+    assert [item["name"] for item in selected] == expected_names
+    if expected_names:
+        assert selected[0]["change_reasons"] == ["stale_detail_cache"]
+    assert meta["candidate_count"] == len(expected_names)
+    assert meta["reason_counts"] == expected_reasons
 
 
-def test_select_changed_index_items_ignores_fresh_detail_cache():
-    items = [
-        {
-            "name": "ギャプランTR-5",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            "cost": 500,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        }
-    ]
-
-    selected, meta = sm.select_changed_index_items(
+@pytest.mark.parametrize(
+    ("items", "previous_generated_at", "now", "extra_kwargs"),
+    [
+        (
+            [{"name": "A", "url": _page_url(1)}, {"name": "B", "url": _page_url(2)}],
+            "2026-04-20T09:00:00Z",
+            "2026-04-23T09:00:00Z",
+            {"detail_fetch_state": {}, "stale_detail_seconds": 14 * 86400},
+        ),
+        (
+            [
+                {
+                    "name": "A",
+                    "url": "https://example.test/1",
+                    "updated_age_seconds": 86400,
+                }
+            ],
+            None,
+            "2026-06-11T09:00:00Z",
+            {"revalidate": True, "detail_fetch_state": {}},
+        ),
+    ],
+    ids=["with_stale_enabled", "wins_over_revalidate"],
+)
+def test_select_changed_index_items_force_full(
+    items, previous_generated_at, now, extra_kwargs
+):
+    selected, meta = _select_changed(
         items,
-        previous_generated_at=sm.parse_iso_datetime("2026-04-20T09:00:00Z"),
-        previous_msdata_index={
-            "ギャプランTR-5": {
-                "cost": 500,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-04-23T09:00:00Z"),
-        freshness_window_seconds=3600,
-        min_age_coverage=0.95,
-        detail_fetch_state={
-            "https://w.atwiki.jp/battle-operation2/pages/5254.html": {
-                "fetched_at": "2026-04-20T09:00:00Z"
-            }
-        },
-        stale_detail_seconds=14 * 86400,
-    )
-
-    assert selected == []
-    assert meta["candidate_count"] == 0
-    assert meta["reason_counts"] == {}
-
-
-def test_select_changed_index_items_selects_missing_detail_fetch_history():
-    items = [
-        {
-            "name": "ギャプランTR-5",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            "cost": 500,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        }
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=sm.parse_iso_datetime("2026-04-20T09:00:00Z"),
-        previous_msdata_index={
-            "ギャプランTR-5": {
-                "cost": 500,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/5254.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-04-23T09:00:00Z"),
-        freshness_window_seconds=3600,
-        min_age_coverage=0.95,
-        detail_fetch_state={},
-        stale_detail_seconds=14 * 86400,
-    )
-
-    assert [item["name"] for item in selected] == ["ギャプランTR-5"]
-    assert selected[0]["change_reasons"] == ["stale_detail_cache"]
-
-
-def test_select_changed_index_items_force_full_selects_all_with_stale_enabled():
-    items = [
-        {"name": "A", "url": "https://w.atwiki.jp/battle-operation2/pages/1.html"},
-        {"name": "B", "url": "https://w.atwiki.jp/battle-operation2/pages/2.html"},
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=sm.parse_iso_datetime("2026-04-20T09:00:00Z"),
-        previous_msdata_index={},
-        now=sm.parse_iso_datetime("2026-04-23T09:00:00Z"),
+        previous_generated_at=previous_generated_at,
+        now=now,
         force_full=True,
-        detail_fetch_state={},
-        stale_detail_seconds=14 * 86400,
+        **extra_kwargs,
     )
 
     assert selected == items
+    assert meta["mode"] == "full"
     assert meta["fast_path"] is False
     assert meta["fallback_reason"] == "force_full"
-    assert meta["candidate_count"] == 2
+    assert meta["candidate_count"] == len(items)
 
 
 def test_cmd_detect_changed_selects_recent_and_mismatched_records(tmp_path: Path):
-    index_path = tmp_path / "cache/index.json"
-    out_path = tmp_path / "cache/index_changed.json"
-    meta_path = tmp_path / "cache/index_changed_meta.json"
-    reports_dir = tmp_path / "reports"
-    msdata_path = tmp_path / "msData.json"
-
-    write_json(
-        index_path,
+    selected, meta = _run_cmd_detect_changed(
+        tmp_path,
         [
-            {
-                "name": "旧機体",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/100.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "103d",
-                "updated_age_seconds": 103 * 86400,
-            },
-            {
-                "name": "最近更新機",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/101.html",
-                "cost": 350,
-                "属性": "汎用",
-                "updated_age_text": "1d",
-                "updated_age_seconds": 86400,
-            },
-            {
-                "name": "コスト変更機",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/102.html",
-                "cost": 500,
-                "属性": "強襲",
-                "updated_age_text": "103d",
-                "updated_age_seconds": 103 * 86400,
-            },
-            {
-                "name": "新規機体",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/103.html",
-                "cost": 550,
-                "属性": "支援",
-                "updated_age_text": "103d",
-                "updated_age_seconds": 103 * 86400,
-            },
+            _index_item("旧機体", 100, cost=300, attr="汎用", age_days=103),
+            _index_item("最近更新機", 101, cost=350, attr="汎用", age_days=1),
+            _index_item("コスト変更機", 102, cost=500, attr="強襲", age_days=103),
+            _index_item("新規機体", 103, cost=550, attr="支援", age_days=103),
         ],
-    )
-    write_json(
-        msdata_path,
-        [
-            {
-                "MS名": "旧機体_LV1",
-                "コスト": 300,
-                "属性": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/100.html",
-            },
-            {
-                "MS名": "最近更新機_LV1",
-                "コスト": 350,
-                "属性": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/101.html",
-            },
-            {
-                "MS名": "コスト変更機_LV1",
-                "コスト": 450,
-                "属性": "強襲",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/102.html",
-            },
+        msdata=[
+            _msdata_record("旧機体", 100, cost=300, attr="汎用"),
+            _msdata_record("最近更新機", 101, cost=350, attr="汎用"),
+            _msdata_record("コスト変更機", 102, cost=450, attr="強襲"),
         ],
+        provenance={"generated_at": "2026-03-05T14:47:11Z"},
     )
-    write_json(
-        reports_dir / "provenance_20260305.json",
-        {"generated_at": "2026-03-05T14:47:11Z"},
-    )
-
-    rc = sm.cmd_detect_changed(
-        argparse.Namespace(
-            input=str(index_path),
-            out=str(out_path),
-            meta_out=str(meta_path),
-            reports_dir=str(reports_dir),
-            previous_provenance="",
-            msdata=str(msdata_path),
-            freshness_window="1h",
-            min_age_coverage=0.95,
-            force_full=False,
-            now="2026-03-07T14:47:11Z",
-        )
-    )
-
-    assert rc == 0
-
-    selected = json.loads(out_path.read_text(encoding="utf-8"))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
 
     assert [item["name"] for item in selected] == [
         "最近更新機",
@@ -358,8 +332,7 @@ def test_find_latest_provenance_discovers_nested_year_month_layout(tmp_path: Pat
     nested = tmp_path / "reports" / "2026" / "03"
     nested.mkdir(parents=True)
     write_json(
-        nested / "provenance_20260305.json",
-        {"generated_at": "2026-03-05T14:47:11Z"},
+        nested / "provenance_20260305.json", {"generated_at": "2026-03-05T14:47:11Z"}
     )
 
     path, data = sm.find_latest_provenance(tmp_path / "reports")
@@ -368,209 +341,64 @@ def test_find_latest_provenance_discovers_nested_year_month_layout(tmp_path: Pat
     assert data == {"generated_at": "2026-03-05T14:47:11Z"}
 
 
-def test_cmd_detect_changed_falls_back_when_previous_provenance_is_missing(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("items", "provenance", "explicit_provenance"),
+    [
+        (
+            [
+                _index_item("旧機体", 100, cost=300, age_days=103),
+                _index_item("最近更新機", 101, cost=350, age_days=1),
+            ],
+            None,
+            False,
+        ),
+        ([_index_item("A", 100, cost=300, age_days=1)], "{invalid", True),
+        (
+            [_index_item("A", 100, cost=300, age_days=1)],
+            {"generated_at": "bad timestamp"},
+            True,
+        ),
+    ],
+    ids=["missing_provenance", "invalid_json", "invalid_generated_at"],
+)
+def test_cmd_detect_changed_falls_back_on_invalid_provenance(
+    tmp_path: Path, items, provenance, explicit_provenance
 ):
-    index_path = tmp_path / "cache/index.json"
-    out_path = tmp_path / "cache/index_changed.json"
-    meta_path = tmp_path / "cache/index_changed_meta.json"
-    msdata_path = tmp_path / "msData.json"
-
-    write_json(
-        index_path,
-        [
-            {
-                "name": "旧機体",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/100.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "103d",
-                "updated_age_seconds": 103 * 86400,
-            },
-            {
-                "name": "最近更新機",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/101.html",
-                "cost": 350,
-                "属性": "汎用",
-                "updated_age_text": "1d",
-                "updated_age_seconds": 86400,
-            },
-        ],
-    )
-    write_json(msdata_path, [])
-
-    rc = sm.cmd_detect_changed(
-        argparse.Namespace(
-            input=str(index_path),
-            out=str(out_path),
-            meta_out=str(meta_path),
-            reports_dir=str(tmp_path / "reports"),
-            previous_provenance="",
-            msdata=str(msdata_path),
-            freshness_window="1h",
-            min_age_coverage=0.95,
-            force_full=False,
-            now="2026-03-07T14:47:11Z",
-        )
+    selected, meta = _run_cmd_detect_changed(
+        tmp_path,
+        items,
+        provenance=provenance,
+        explicit_provenance=explicit_provenance,
     )
 
-    assert rc == 0
-    selected = json.loads(out_path.read_text(encoding="utf-8"))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-
-    assert len(selected) == 2
-    assert meta["fast_path"] is False
-    assert meta["fallback_reason"] == "missing_previous_provenance"
-
-
-def test_cmd_detect_changed_falls_back_when_previous_provenance_is_invalid(
-    tmp_path: Path,
-):
-    index_path = tmp_path / "cache/index.json"
-    out_path = tmp_path / "cache/index_changed.json"
-    meta_path = tmp_path / "cache/index_changed_meta.json"
-    previous_provenance = tmp_path / "reports/provenance_20260305.json"
-    msdata_path = tmp_path / "msData.json"
-
-    write_json(
-        index_path,
-        [
-            {
-                "name": "A",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/100.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "1d",
-                "updated_age_seconds": 86400,
-            }
-        ],
-    )
-    write_json(msdata_path, [])
-    previous_provenance.parent.mkdir(parents=True, exist_ok=True)
-    previous_provenance.write_text("{invalid", encoding="utf-8")
-
-    rc = sm.cmd_detect_changed(
-        argparse.Namespace(
-            input=str(index_path),
-            out=str(out_path),
-            meta_out=str(meta_path),
-            reports_dir=str(tmp_path / "reports"),
-            previous_provenance=str(previous_provenance),
-            msdata=str(msdata_path),
-            freshness_window="1h",
-            min_age_coverage=0.95,
-            force_full=False,
-            now="2026-03-07T14:47:11Z",
-        )
-    )
-
-    assert rc == 0
-    selected = json.loads(out_path.read_text(encoding="utf-8"))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-
-    assert len(selected) == 1
-    assert meta["fast_path"] is False
-    assert meta["fallback_reason"] == "missing_previous_provenance"
-
-
-def test_cmd_detect_changed_falls_back_when_generated_at_is_invalid(tmp_path: Path):
-    index_path = tmp_path / "cache/index.json"
-    out_path = tmp_path / "cache/index_changed.json"
-    meta_path = tmp_path / "cache/index_changed_meta.json"
-    previous_provenance = tmp_path / "reports/provenance_20260305.json"
-    msdata_path = tmp_path / "msData.json"
-
-    write_json(
-        index_path,
-        [
-            {
-                "name": "A",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/100.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "1d",
-                "updated_age_seconds": 86400,
-            }
-        ],
-    )
-    write_json(msdata_path, [])
-    write_json(previous_provenance, {"generated_at": "bad timestamp"})
-
-    rc = sm.cmd_detect_changed(
-        argparse.Namespace(
-            input=str(index_path),
-            out=str(out_path),
-            meta_out=str(meta_path),
-            reports_dir=str(tmp_path / "reports"),
-            previous_provenance=str(previous_provenance),
-            msdata=str(msdata_path),
-            freshness_window="1h",
-            min_age_coverage=0.95,
-            force_full=False,
-            now="2026-03-07T14:47:11Z",
-        )
-    )
-
-    assert rc == 0
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+    assert len(selected) == len(items)
     assert meta["fast_path"] is False
     assert meta["fallback_reason"] == "missing_previous_provenance"
 
 
 def test_select_changed_index_items_revalidate_selects_updated_since_fetch():
     items = [
-        {
-            # 前回取得（5日前）より後に更新（2日前）→ 再取得対象
-            "name": "更新済み機",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            "cost": 300,
-            "属性": "汎用",
-            "updated_age_text": "2d",
-            "updated_age_seconds": 2 * 86400,
-        },
-        {
-            # 前回取得（5日前）より前の更新（30日前）→ スキップ
-            "name": "未更新機",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/2.html",
-            "cost": 300,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        },
-        {
-            # 取得履歴なし（前回失敗 or 新規）→ 再取得対象
-            "name": "取得履歴なし機",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/3.html",
-            "cost": 300,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        },
+        # 前回取得（5日前）より後に更新（2日前）→ 再取得対象
+        _index_item("更新済み機", 1, age_days=2),
+        # 前回取得（5日前）より前の更新（30日前）→ スキップ
+        _index_item("未更新機", 2, age_days=30),
+        # 取得履歴なし（前回失敗 or 新規）→ 再取得対象
+        _index_item("取得履歴なし機", 3, age_days=30),
     ]
     msdata_index = {
-        name: {
-            "cost": 300,
-            "attr": "汎用",
-            "wiki_url": f"https://w.atwiki.jp/battle-operation2/pages/{i}.html",
-        }
+        name: _msdata_entry(i)
         for i, name in enumerate(["更新済み機", "未更新機", "取得履歴なし機"], start=1)
     }
 
-    selected, meta = sm.select_changed_index_items(
+    selected, meta = _select_changed(
         items,
         previous_generated_at=None,  # 前回プロビナンスに依存しない
         previous_msdata_index=msdata_index,
-        now=sm.parse_iso_datetime("2026-06-11T09:00:00Z"),
+        now="2026-06-11T09:00:00Z",
         revalidate=True,
-        min_age_coverage=0.95,
-        detail_fetch_state={
-            "https://w.atwiki.jp/battle-operation2/pages/1.html": {
-                "fetched_at": "2026-06-06T09:00:00Z"
-            },
-            "https://w.atwiki.jp/battle-operation2/pages/2.html": {
-                "fetched_at": "2026-06-06T09:00:00Z"
-            },
-        },
+        detail_fetch_state=_fetch_state(
+            {1: "2026-06-06T09:00:00Z", 2: "2026-06-06T09:00:00Z"}
+        ),
     )
 
     assert [item["name"] for item in selected] == ["更新済み機", "取得履歴なし機"]
@@ -586,20 +414,38 @@ def test_select_changed_index_items_revalidate_selects_updated_since_fetch():
     }
 
 
-def test_select_changed_index_items_revalidate_falls_back_on_low_age_coverage():
+@pytest.mark.parametrize(
+    ("include_url", "previous_generated_at", "now", "min_age_coverage", "extra_kwargs"),
+    [
+        (
+            True,
+            None,
+            "2026-06-11T09:00:00Z",
+            0.9,
+            {"revalidate": True, "detail_fetch_state": {}},
+        ),
+        (False, "2026-03-05T14:47:11Z", "2026-03-07T14:47:11Z", 0.95, {}),
+    ],
+    ids=["revalidate", "fast"],
+)
+def test_select_changed_index_items_falls_back_on_low_age_coverage(
+    include_url, previous_generated_at, now, min_age_coverage, extra_kwargs
+):
     items = [
-        {"name": "A", "url": "https://example.test/1", "updated_age_seconds": None},
-        {"name": "B", "url": "https://example.test/2", "updated_age_seconds": None},
+        {
+            "name": name,
+            **({"url": f"https://example.test/{i}"} if include_url else {}),
+            "updated_age_seconds": None,
+        }
+        for i, name in enumerate(("A", "B"), start=1)
     ]
 
-    selected, meta = sm.select_changed_index_items(
+    selected, meta = _select_changed(
         items,
-        previous_generated_at=None,
-        previous_msdata_index={},
-        now=sm.parse_iso_datetime("2026-06-11T09:00:00Z"),
-        revalidate=True,
-        min_age_coverage=0.9,
-        detail_fetch_state={},
+        previous_generated_at=previous_generated_at,
+        now=now,
+        min_age_coverage=min_age_coverage,
+        **extra_kwargs,
     )
 
     assert selected == items
@@ -607,201 +453,61 @@ def test_select_changed_index_items_revalidate_falls_back_on_low_age_coverage():
     assert meta["fallback_reason"] == "low_age_coverage"
     assert meta["candidate_count"] == 2
     # 通知メールが同じしきい値で警告できるよう、判定に使った値を残す。
-    assert meta["min_age_coverage"] == 0.9
+    assert meta["min_age_coverage"] == min_age_coverage
 
 
-def test_select_changed_index_items_revalidate_keeps_identity_checks():
-    items = [
-        {
-            "name": "コスト変更機",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            "cost": 500,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        },
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
+@pytest.mark.parametrize(
+    ("item", "prev_cost", "fetch_state", "stale_seconds", "expected_reason"),
+    [
+        (
+            _index_item("コスト変更機", 1, cost=500, age_days=30),
+            450,
+            _fetch_state({1: "2026-06-10T09:00:00Z"}),
+            None,
+            "cost_changed",
+        ),
+        (
+            _index_item("取得履歴なし機", 1, age_days=30),
+            300,
+            {},
+            40 * 86400,  # 本番同様 stale 判定が有効でも二重計上しない
+            "missing_fetch_history",
+        ),
+    ],
+    ids=["keeps_identity_checks", "does_not_double_count_missing_history"],
+)
+def test_select_changed_index_items_revalidate_single_reason(
+    item, prev_cost, fetch_state, stale_seconds, expected_reason
+):
+    selected, meta = _select_changed(
+        [item],
         previous_generated_at=None,
-        previous_msdata_index={
-            "コスト変更機": {
-                "cost": 450,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-06-11T09:00:00Z"),
+        previous_msdata_index={item["name"]: _msdata_entry(1, cost=prev_cost)},
+        now="2026-06-11T09:00:00Z",
         revalidate=True,
-        min_age_coverage=0.95,
-        detail_fetch_state={
-            "https://w.atwiki.jp/battle-operation2/pages/1.html": {
-                "fetched_at": "2026-06-10T09:00:00Z"
-            }
-        },
+        detail_fetch_state=fetch_state,
+        stale_detail_seconds=stale_seconds,
     )
 
-    assert [item["name"] for item in selected] == ["コスト変更機"]
-    assert selected[0]["change_reasons"] == ["cost_changed"]
-    assert meta["reason_counts"] == {"cost_changed": 1}
+    assert [s["name"] for s in selected] == [item["name"]]
+    assert selected[0]["change_reasons"] == [expected_reason]
+    assert meta["reason_counts"] == {expected_reason: 1}
 
 
 def test_cmd_detect_changed_revalidate_mode(tmp_path: Path):
-    index_path = tmp_path / "cache/index.json"
-    out_path = tmp_path / "cache/index_changed.json"
-    meta_path = tmp_path / "cache/index_changed_meta.json"
-    msdata_path = tmp_path / "msData.json"
-    detail_state_path = tmp_path / "cache/detail_fetch_state.json"
-
-    write_json(
-        index_path,
+    selected, meta = _run_cmd_detect_changed(
+        tmp_path,
         [
-            {
-                "name": "更新済み機",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "1d",
-                "updated_age_seconds": 86400,
-            },
-            {
-                "name": "未更新機",
-                "url": "https://w.atwiki.jp/battle-operation2/pages/2.html",
-                "cost": 300,
-                "属性": "汎用",
-                "updated_age_text": "60d",
-                "updated_age_seconds": 60 * 86400,
-            },
+            _index_item("更新済み機", 1, age_days=1),
+            _index_item("未更新機", 2, age_days=60),
         ],
-    )
-    write_json(
-        msdata_path,
-        [
-            {
-                "MS名": "更新済み機_LV1",
-                "コスト": 300,
-                "属性": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            },
-            {
-                "MS名": "未更新機_LV1",
-                "コスト": 300,
-                "属性": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/2.html",
-            },
-        ],
-    )
-    write_json(
-        detail_state_path,
-        {
-            "items": {
-                "https://w.atwiki.jp/battle-operation2/pages/1.html": {
-                    "fetched_at": "2026-06-01T09:00:00Z"
-                },
-                "https://w.atwiki.jp/battle-operation2/pages/2.html": {
-                    "fetched_at": "2026-06-01T09:00:00Z"
-                },
-            }
-        },
+        msdata=[_msdata_record("更新済み機", 1), _msdata_record("未更新機", 2)],
+        detail_fetch_state={1: "2026-06-01T09:00:00Z", 2: "2026-06-01T09:00:00Z"},
+        now="2026-06-11T09:00:00Z",
+        revalidate=True,
     )
 
-    rc = sm.cmd_detect_changed(
-        argparse.Namespace(
-            input=str(index_path),
-            out=str(out_path),
-            meta_out=str(meta_path),
-            reports_dir=str(tmp_path / "reports"),
-            previous_provenance="",
-            msdata=str(msdata_path),
-            freshness_window="1h",
-            min_age_coverage=0.95,
-            force_full=False,
-            revalidate=True,
-            detail_fetch_state=str(detail_state_path),
-            now="2026-06-11T09:00:00Z",
-        )
-    )
-
-    assert rc == 0
-    selected = json.loads(out_path.read_text(encoding="utf-8"))
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
     assert [item["name"] for item in selected] == ["更新済み機"]
     assert meta["mode"] == "revalidate"
     assert meta["fallback_reason"] == "revalidate"
-    assert meta["candidate_count"] == 1
-
-
-def test_select_changed_index_items_falls_back_when_age_coverage_is_low():
-    items = [
-        {"name": "A", "updated_age_seconds": None},
-        {"name": "B", "updated_age_seconds": None},
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=sm.parse_iso_datetime("2026-03-05T14:47:11Z"),
-        previous_msdata_index={},
-        now=sm.parse_iso_datetime("2026-03-07T14:47:11Z"),
-        freshness_window_seconds=3600,
-        min_age_coverage=0.95,
-    )
-
-    assert selected == items
-    assert meta["fast_path"] is False
-    assert meta["fallback_reason"] == "low_age_coverage"
-
-
-def test_select_changed_index_items_revalidate_does_not_double_count_missing_history():
-    items = [
-        {
-            "name": "取得履歴なし機",
-            "url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            "cost": 300,
-            "属性": "汎用",
-            "updated_age_text": "30d",
-            "updated_age_seconds": 30 * 86400,
-        }
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=None,
-        previous_msdata_index={
-            "取得履歴なし機": {
-                "cost": 300,
-                "attr": "汎用",
-                "wiki_url": "https://w.atwiki.jp/battle-operation2/pages/1.html",
-            }
-        },
-        now=sm.parse_iso_datetime("2026-06-11T09:00:00Z"),
-        revalidate=True,
-        min_age_coverage=0.95,
-        detail_fetch_state={},
-        stale_detail_seconds=40 * 86400,  # 本番同様 stale 判定が有効でも二重計上しない
-    )
-
-    assert [item["name"] for item in selected] == ["取得履歴なし機"]
-    assert selected[0]["change_reasons"] == ["missing_fetch_history"]
-    assert meta["reason_counts"] == {"missing_fetch_history": 1}
-
-
-def test_select_changed_index_items_force_full_wins_over_revalidate():
-    items = [
-        {"name": "A", "url": "https://example.test/1", "updated_age_seconds": 86400},
-    ]
-
-    selected, meta = sm.select_changed_index_items(
-        items,
-        previous_generated_at=None,
-        previous_msdata_index={},
-        now=sm.parse_iso_datetime("2026-06-11T09:00:00Z"),
-        force_full=True,
-        revalidate=True,
-        detail_fetch_state={},
-    )
-
-    assert selected == items
-    assert meta["mode"] == "full"
-    assert meta["fallback_reason"] == "force_full"
     assert meta["candidate_count"] == 1
