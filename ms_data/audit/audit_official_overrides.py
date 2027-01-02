@@ -26,8 +26,7 @@ from ms_data.pipeline.override_review import (
     load_lifecycle_metadata,
     value_evidence,
 )
-from ms_data.reporting.rendering import append_table as _append_markdown_table
-from ms_data.reporting.rendering import value_text as _value_text
+from ms_data.reporting.rendering import append_table, value_text
 
 
 def _load_records(path: Path | None) -> dict[str, dict[str, Any]]:
@@ -184,47 +183,17 @@ def _append_table(lines: list[str], rows: list[dict[str, Any]]) -> None:
             str(row["MS名"]),
             str(row["field"]),
             str(row["status"]),
-            _value_text(row["before"]),
-            _value_text(row["raw"]),
-            _value_text(row["current"]),
-            _value_text(row["override"]),
-            _value_text(row["stale"]),
+            value_text(row["before"]),
+            value_text(row["raw"]),
+            value_text(row["current"]),
+            value_text(row["override"]),
+            value_text(row["stale"]),
         ]
         for row in rows
     )
-    _append_markdown_table(
+    append_table(
         lines,
         ["MS名", "項目", "状態", "変更前", "取得値", "現在値", "override", "stale"],
-        table_rows,
-    )
-
-
-def _append_lifecycle_table(lines: list[str], rows: list[dict[str, Any]]) -> None:
-    table_rows = (
-        [
-            str(row["MS名"]),
-            str(row["field"]),
-            str(row["lifecycle"]),
-            str(row["review_after"]),
-            str(row["remove_after"]),
-            str(row["status"]),
-            _value_text(row["override"]),
-            _value_text(row["raw"]),
-        ]
-        for row in rows
-    )
-    _append_markdown_table(
-        lines,
-        [
-            "MS名",
-            "項目",
-            "期限状態",
-            "review_after",
-            "remove_after",
-            "状態",
-            "override",
-            "取得値",
-        ],
         table_rows,
     )
 
@@ -265,7 +234,7 @@ def render_markdown(
         "value_missing=解析後の値欠損、cached_only=キャッシュのみ、"
         "not_parsed=未解析、match=一致、mismatch=不一致。"
     )
-    _append_markdown_table(
+    append_table(
         lines,
         ["MS名", "項目", "取得状態", "URL", "試行時刻", "取得時刻", "HTTP", "解析値"],
         (
@@ -276,8 +245,8 @@ def render_markdown(
                 row["url"],
                 row["attempted_at"],
                 row["fetched_at"],
-                _value_text(row["http_status"]),
-                _value_text(row["raw"]),
+                value_text(row["http_status"]),
+                value_text(row["raw"]),
             ]
             for row in rows
         ),
@@ -289,7 +258,32 @@ def render_markdown(
     lines.append(
         "review_after 到達値は再確認、remove_after 到達値は撤去可否を判断してください。"
     )
-    _append_lifecycle_table(lines, due_rows)
+    append_table(
+        lines,
+        [
+            "MS名",
+            "項目",
+            "期限状態",
+            "review_after",
+            "remove_after",
+            "状態",
+            "override",
+            "取得値",
+        ],
+        (
+            [
+                str(row["MS名"]),
+                str(row["field"]),
+                str(row["lifecycle"]),
+                str(row["review_after"]),
+                str(row["remove_after"]),
+                str(row["status"]),
+                value_text(row["override"]),
+                value_text(row["raw"]),
+            ]
+            for row in due_rows
+        ),
+    )
     lines.append("")
     lines.append("## 撤去候補")
     lines.append("")
@@ -346,43 +340,6 @@ def build_due_fingerprint(rows: list[dict[str, Any]]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def _write_github_output(
-    path: Path,
-    counts: Counter[str],
-    lifecycle_counts: Counter[str],
-    rows: list[dict[str, Any]],
-) -> None:
-    due_count = lifecycle_counts.get("review_due", 0) + lifecycle_counts.get(
-        "remove_due", 0
-    )
-    values = {
-        "protected_rollback": counts.get("protected_rollback", 0),
-        "source_changed": counts.get("source_changed", 0),
-        "review_due": lifecycle_counts.get("review_due", 0),
-        "remove_due": lifecycle_counts.get("remove_due", 0),
-        "due_count": due_count,
-        "due_fingerprint": build_due_fingerprint(rows),
-        "due_summary": (
-            f"review_due={lifecycle_counts.get('review_due', 0)},"
-            f"remove_due={lifecycle_counts.get('remove_due', 0)}"
-        ),
-    }
-    write_github_output(path, values)
-
-
-def _append_step_summary(
-    counts: Counter[str], lifecycle_counts: Counter[str], path: Path | None = None
-) -> None:
-    lines = [
-        "### official_overrides 期限監査",
-        f"- protected_rollback: {counts.get('protected_rollback', 0)}",
-        f"- source_changed: {counts.get('source_changed', 0)}",
-        f"- review_due: {lifecycle_counts.get('review_due', 0)}",
-        f"- remove_due: {lifecycle_counts.get('remove_due', 0)}",
-    ]
-    append_step_summary(lines, path)
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -434,13 +391,35 @@ def main(argv: list[str] | None = None) -> int:
     args.out.write_text(
         render_markdown(rows, counts, lifecycle_counts), encoding="utf-8"
     )
+    review_due = lifecycle_counts.get("review_due", 0)
+    remove_due = lifecycle_counts.get("remove_due", 0)
     if args.github_output is not None:
-        _write_github_output(args.github_output, counts, lifecycle_counts, rows)
-    _append_step_summary(counts, lifecycle_counts, args.step_summary)
+        write_github_output(
+            args.github_output,
+            {
+                "protected_rollback": counts.get("protected_rollback", 0),
+                "source_changed": counts.get("source_changed", 0),
+                "review_due": review_due,
+                "remove_due": remove_due,
+                "due_count": review_due + remove_due,
+                "due_fingerprint": build_due_fingerprint(rows),
+                "due_summary": f"review_due={review_due},remove_due={remove_due}",
+            },
+        )
+    append_step_summary(
+        [
+            "### official_overrides 期限監査",
+            f"- protected_rollback: {counts.get('protected_rollback', 0)}",
+            f"- source_changed: {counts.get('source_changed', 0)}",
+            f"- review_due: {review_due}",
+            f"- remove_due: {remove_due}",
+        ],
+        args.step_summary,
+    )
 
     if args.fail_on_protected_rollback and counts.get("protected_rollback", 0) > 0:
         return 1
-    if args.fail_on_remove_due and lifecycle_counts.get("remove_due", 0) > 0:
+    if args.fail_on_remove_due and remove_due > 0:
         return 1
     return 0
 

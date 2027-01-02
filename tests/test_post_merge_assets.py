@@ -63,3 +63,29 @@ def test_main_reads_pr_body_from_environment(monkeypatch, capsys):
     assert payload["report_date"] == "20260531"
     assert payload["source_run_id"] == "26709410162"
     assert payload["snapshot_file"] == ("raw_snapshot_20260531_run26709410162.tar.xz")
+
+
+def test_main_writes_github_output(tmp_path):
+    github_output = tmp_path / "out" / "github_output.txt"
+
+    assert (
+        post_merge_assets.main(
+            [
+                "--head-ref",
+                "data/auto-update-20260531",
+                "--source-run-id",
+                "26709410162",
+                "--github-output",
+                str(github_output),
+            ]
+        )
+        == 0
+    )
+
+    lines = github_output.read_text(encoding="utf-8").splitlines()
+    assert "report_date=20260531" in lines
+    assert "source_run_id=26709410162" in lines
+    assert (
+        "snapshot_asset_path=release_assets/raw_snapshot_20260531_run26709410162.tar.xz"
+        in lines
+    )

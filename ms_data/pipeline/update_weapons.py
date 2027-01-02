@@ -25,6 +25,7 @@ from typing import Any
 from ms_data.core import paths
 from ms_data.core.json_io import load_json, load_json_or_default
 from ms_data.core.ms_names import extract_ms_base_name
+from ms_data.gh.outputs import append_step_summary, write_github_output
 from ms_data.net.cache_http import url_to_slug
 from ms_data.scraping.weapons import extract_weapons
 
@@ -152,13 +153,6 @@ def dump_weapons(records: list[dict[str, Any]]) -> str:
     return "[\n  " + ",\n  ".join(lines) + "\n]\n"
 
 
-def _write_github_output(path: str, stats: dict[str, Any], changed: bool) -> None:
-    with open(path, "a", encoding="utf-8") as f:
-        f.write(f"weapons_changed={'true' if changed else 'false'}\n")
-        f.write(f"weapons_refreshed_count={stats['refreshed_count']}\n")
-        f.write(f"weapons_record_count={stats['record_count']}\n")
-
-
 def _write_step_summary(path: str, stats: dict[str, Any], changed: bool) -> None:
     lines = [
         "### 兵装名一覧（data/weapons.json）",
@@ -187,8 +181,7 @@ def _write_step_summary(path: str, stats: dict[str, Any], changed: bool) -> None
             "- index から消えた機体が多すぎるため削除を見送り: "
             f"{len(stats['removal_skipped'])} 件"
         )
-    with open(path, "a", encoding="utf-8") as f:
-        f.write("\n".join(lines) + "\n")
+    append_step_summary(lines, Path(path))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -247,7 +240,14 @@ def main(argv: list[str] | None = None) -> int:
         f"changed={changed}"
     )
     if args.github_output:
-        _write_github_output(args.github_output, stats, changed)
+        write_github_output(
+            Path(args.github_output),
+            {
+                "weapons_changed": "true" if changed else "false",
+                "weapons_refreshed_count": stats["refreshed_count"],
+                "weapons_record_count": stats["record_count"],
+            },
+        )
     if args.step_summary:
         _write_step_summary(args.step_summary, stats, changed)
     return 0

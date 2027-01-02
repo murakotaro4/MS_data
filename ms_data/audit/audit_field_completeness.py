@@ -15,8 +15,7 @@ from typing import Any
 from ms_data.core.dates import JST
 from ms_data.core.records import load_records_by_name
 from ms_data.gh.outputs import append_step_summary, write_github_output
-from ms_data.reporting.rendering import append_table as append_markdown_table
-from ms_data.reporting.rendering import value_text
+from ms_data.reporting.rendering import append_table, value_text
 from ms_data.scraping.detail_page import BASE_REQUIRED
 
 ALLOWLIST_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}\Z")
@@ -215,61 +214,28 @@ def detect_field_completeness(
     return classified
 
 
-def _append_table(lines: list[str], rows: list[dict[str, Any]]) -> None:
-    table_rows = (
-        [
-            str(row["MS名"]),
-            str(row["field"]),
-            str(row["category"]),
-            value_text(row.get("value")),
-            str(row.get("reason", "")),
-            str(row.get("review_after", "")),
-        ]
-        for row in rows
-    )
-    append_markdown_table(
-        lines,
-        ["MS名", "項目", "分類", "値", "理由", "review_after"],
-        table_rows,
-    )
-
-
 def render_report(classified: Mapping[str, list[dict[str, Any]]]) -> str:
     lines = ["# フィールド充足率監査", "", "## サマリ", ""]
     for category in CATEGORIES:
         lines.append(f"- {category}: {len(classified[category])}")
     for category in CATEGORIES:
         lines.extend(["", f"## {category}", ""])
-        _append_table(lines, classified[category])
+        append_table(
+            lines,
+            ["MS名", "項目", "分類", "値", "理由", "review_after"],
+            (
+                [
+                    str(row["MS名"]),
+                    str(row["field"]),
+                    str(row["category"]),
+                    value_text(row.get("value")),
+                    str(row.get("reason", "")),
+                    str(row.get("review_after", "")),
+                ]
+                for row in classified[category]
+            ),
+        )
     return "\n".join(lines) + "\n"
-
-
-def _counts(classified: Mapping[str, list[dict[str, Any]]]) -> Counter[str]:
-    return Counter({category: len(classified[category]) for category in CATEGORIES})
-
-
-def _write_outputs(path: Path, counts: Counter[str]) -> None:
-    findings = sum(counts[category] for category in CATEGORIES[:3])
-    values: dict[str, Any] = {
-        "field_completeness_findings": findings,
-        **{f"field_completeness_{key}": counts[key] for key in CATEGORIES},
-        "field_completeness_summary": ",".join(
-            f"{key}={counts[key]}" for key in CATEGORIES
-        ),
-    }
-    write_github_output(path, values)
-
-
-def _write_step_summary(counts: Counter[str], path: Path | None) -> None:
-    findings = sum(counts[category] for category in CATEGORIES[:3])
-    append_step_summary(
-        [
-            "### フィールド充足率監査",
-            f"- findings: {findings}",
-            *(f"- {category}: {counts[category]}" for category in CATEGORIES),
-        ],
-        path,
-    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -292,14 +258,30 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     classified = detect_field_completeness(records, allowlist, today=today)
-    counts = _counts(classified)
+    counts = Counter({category: len(classified[category]) for category in CATEGORIES})
+    findings = sum(counts[category] for category in CATEGORIES[:3])
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(render_report(classified), encoding="utf-8")
     if args.github_output is not None:
-        _write_outputs(args.github_output, counts)
-    _write_step_summary(counts, args.step_summary)
+        write_github_output(
+            args.github_output,
+            {
+                "field_completeness_findings": findings,
+                **{f"field_completeness_{key}": counts[key] for key in CATEGORIES},
+                "field_completeness_summary": ",".join(
+                    f"{key}={counts[key]}" for key in CATEGORIES
+                ),
+            },
+        )
+    append_step_summary(
+        [
+            "### フィールド充足率監査",
+            f"- findings: {findings}",
+            *(f"- {category}: {counts[category]}" for category in CATEGORIES),
+        ],
+        args.step_summary,
+    )
 
-    findings = sum(counts[category] for category in CATEGORIES[:3])
     if args.fail_on_findings and findings:
         return 1
     return 0
