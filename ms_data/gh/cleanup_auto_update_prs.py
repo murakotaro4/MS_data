@@ -14,7 +14,6 @@ from ms_data.core.dates import parse_yyyymmdd_jst, today_jst
 from ms_data.gh import gh_json, pr_payload
 from ms_data.gh.gh_json import run_gh
 from ms_data.gh.outputs import append_step_summary
-from ms_data.gh.pr_payload import HEAD_REF_DATE_RE as HEAD_REF_RE
 
 AUTO_UPDATE_BRANCH_RE = re.compile(r"^data/auto-update-.+$")
 
@@ -38,7 +37,7 @@ class BranchCleanupResult:
 
 
 def parse_report_date(head_ref: str) -> str | None:
-    match = HEAD_REF_RE.match(head_ref)
+    match = pr_payload.HEAD_REF_DATE_RE.match(head_ref)
     return match.group(1) if match else None
 
 
@@ -176,12 +175,6 @@ def _pull_state(pull: dict[str, Any]) -> str:
     return str(pull.get("state") or "").upper()
 
 
-# PR payload アクセサは pr_payload に集約（REST / GraphQL 両キー対応）
-_head_ref = pr_payload.head_ref
-_base_ref = pr_payload.base_ref
-_head_oid = pr_payload.head_sha
-
-
 def _head_belongs_to_repo(pull: dict[str, Any], repo: str) -> bool:
     full_name = pr_payload.head_repo_full_name(pull)
     return not full_name or full_name == repo
@@ -248,11 +241,13 @@ def cleanup_merged_branches(
     results: list[BranchCleanupResult] = []
 
     open_heads = {
-        _head_ref(pull)
+        pr_payload.head_ref(pull)
         for pull in pulls
         if _pull_state(pull) == "OPEN" and _head_belongs_to_repo(pull, repo)
     }
-    open_bases = {_base_ref(pull) for pull in pulls if _pull_state(pull) == "OPEN"}
+    open_bases = {
+        pr_payload.base_ref(pull) for pull in pulls if _pull_state(pull) == "OPEN"
+    }
 
     for branch in branches:
         if branch == default_branch:
@@ -268,7 +263,7 @@ def cleanup_merged_branches(
         branch_pulls = [
             pull
             for pull in pulls
-            if _head_ref(pull) == branch and _head_belongs_to_repo(pull, repo)
+            if pr_payload.head_ref(pull) == branch and _head_belongs_to_repo(pull, repo)
         ]
         if not branch_pulls:
             results.append(BranchCleanupResult(branch, "skipped", "no_pr"))
@@ -287,7 +282,9 @@ def cleanup_merged_branches(
             continue
 
         merged_oids = {
-            _head_oid(pull) for pull in branch_pulls if _pull_state(pull) == "MERGED"
+            pr_payload.head_sha(pull)
+            for pull in branch_pulls
+            if _pull_state(pull) == "MERGED"
         }
         if not merged_oids:
             results.append(

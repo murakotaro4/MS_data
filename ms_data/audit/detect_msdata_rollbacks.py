@@ -10,8 +10,7 @@ from typing import Any
 
 from ms_data.core.records import load_records_by_name as _load_records
 from ms_data.pipeline import update_msdata
-from ms_data.reporting.rendering import append_table
-from ms_data.reporting.rendering import value_text as _value_text
+from ms_data.reporting.rendering import append_table, value_text
 
 NUMERIC_GUARD_FIELDS = {
     "HP",
@@ -127,8 +126,8 @@ def _append_rows(lines: list[str], rows: list[dict[str, Any]]) -> None:
             str(row["type"]),
             str(row["MS名"]),
             str(row["field"]),
-            _value_text(row.get("old")),
-            _value_text(row.get("new")),
+            value_text(row.get("old")),
+            value_text(row.get("new")),
         ]
         for row in rows
     )

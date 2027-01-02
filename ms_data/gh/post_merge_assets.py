@@ -9,9 +9,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from ms_data.core.paths import reports_month_dir
-from ms_data.gh import outputs as gh_outputs
-from ms_data.gh.pr_payload import HEAD_REF_DATE_RE as HEAD_REF_RE
-from ms_data.gh.pr_payload import source_run_id_from_body
+from ms_data.gh.outputs import write_github_output
+from ms_data.gh.pr_payload import HEAD_REF_DATE_RE, source_run_id_from_body
 
 
 @dataclass(frozen=True)
@@ -55,7 +54,7 @@ def resolve_assets(
     release_assets_dir: str = "release_assets",
     require_files: bool = False,
 ) -> PostMergeAssets:
-    match = HEAD_REF_RE.match(head_ref)
+    match = HEAD_REF_DATE_RE.match(head_ref)
     if not match:
         raise ValueError(f"head_ref から report_date を解決できません: {head_ref}")
     report_date = match.group(1)
@@ -102,10 +101,6 @@ def resolve_assets(
     )
 
 
-def write_github_output(path: Path, assets: PostMergeAssets) -> None:
-    gh_outputs.write_github_output(path, asdict(assets))
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--head-ref", required=True)
@@ -131,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         require_files=args.require_files,
     )
     if args.github_output is not None:
-        write_github_output(args.github_output, assets)
+        write_github_output(args.github_output, asdict(assets))
     else:
         print(json.dumps(asdict(assets), ensure_ascii=False, indent=2))
     return 0

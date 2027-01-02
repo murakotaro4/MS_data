@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from collections import Counter
+
+from ms_data.audit.audit_field_completeness import CATEGORIES
 from ms_data.audit.audit_field_completeness import (
-    _append_table as append_field_completeness_table,
-)
-from ms_data.audit.audit_official_overrides import (
-    _append_lifecycle_table as append_official_overrides_lifecycle_table,
+    render_report as render_field_completeness_report,
 )
 from ms_data.audit.audit_official_overrides import (
     _append_table as append_official_overrides_table,
+)
+from ms_data.audit.audit_official_overrides import (
+    render_markdown as render_official_overrides_markdown,
 )
 from ms_data.audit.detect_msdata_rollbacks import _append_rows as append_rollback_rows
 from ms_data.reporting.report_msdata_diff import append_table as append_diff_table
@@ -43,22 +46,34 @@ def test_diff_table_non_empty_golden_bytes() -> None:
     assert _bytes(lines) == expected
 
 
-def test_field_completeness_table_empty_golden_bytes() -> None:
-    lines: list[str] = []
+def _section_table_bytes(markdown: str, heading: str) -> bytes:
+    lines = markdown.splitlines()
+    start = lines.index(heading) + 1
+    table_lines: list[str] = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        if line.startswith("|"):
+            table_lines.append(line)
+    return _bytes(table_lines)
 
-    append_field_completeness_table(lines, [])
+
+def test_field_completeness_table_empty_golden_bytes() -> None:
+    classified = {category: [] for category in CATEGORIES}
+
+    report = render_field_completeness_report(classified)
 
     expected = (
         "| MS名 | 項目 | 分類 | 値 | 理由 | review_after |\n"
         "| --- | --- | --- | --- | --- | --- |\n"
         "| なし |  |  |  |  |  |"
     ).encode("utf-8")
-    assert _bytes(lines) == expected
+    assert _section_table_bytes(report, "## empty_value") == expected
 
 
 def test_field_completeness_table_non_empty_golden_bytes() -> None:
-    lines: list[str] = []
-    rows = [
+    classified = {category: [] for category in CATEGORIES}
+    classified["empty_value"] = [
         {
             "MS名": "ガンダム_LV1",
             "field": "カウンター",
@@ -69,7 +84,7 @@ def test_field_completeness_table_non_empty_golden_bytes() -> None:
         }
     ]
 
-    append_field_completeness_table(lines, rows)
+    report = render_field_completeness_report(classified)
 
     expected = (
         "| MS名 | 項目 | 分類 | 値 | 理由 | review_after |\n"
@@ -77,7 +92,7 @@ def test_field_completeness_table_non_empty_golden_bytes() -> None:
         "| ガンダム_LV1 | カウンター | empty_value | "
         '{"候補": ["連続格闘", null]} | 要確認 | 2026-09-01 |'
     ).encode("utf-8")
-    assert _bytes(lines) == expected
+    assert _section_table_bytes(report, "## empty_value") == expected
 
 
 def test_official_overrides_table_empty_golden_bytes() -> None:
@@ -120,20 +135,17 @@ def test_official_overrides_table_non_empty_golden_bytes() -> None:
 
 
 def test_official_overrides_lifecycle_table_empty_golden_bytes() -> None:
-    lines: list[str] = []
-
-    append_official_overrides_lifecycle_table(lines, [])
+    report = render_official_overrides_markdown([], Counter(), Counter())
 
     expected = (
         "| MS名 | 項目 | 期限状態 | review_after | remove_after | 状態 | override | 取得値 |\n"
         "| --- | --- | --- | --- | --- | --- | --- | --- |\n"
         "| なし |  |  |  |  |  |  |  |"
     ).encode("utf-8")
-    assert _bytes(lines) == expected
+    assert _section_table_bytes(report, "## 期限確認") == expected
 
 
 def test_official_overrides_lifecycle_table_non_empty_golden_bytes() -> None:
-    lines: list[str] = []
     rows = [
         {
             "MS名": "Ζガンダム_LV1",
@@ -144,10 +156,20 @@ def test_official_overrides_lifecycle_table_non_empty_golden_bytes() -> None:
             "status": "current_matches_override",
             "override": {"値": 20000},
             "raw": [19000, None],
+            "before": None,
+            "current": {"値": 20000},
+            "stale": None,
+            "evidence_status": "not_fetched",
+            "url": "",
+            "attempted_at": "",
+            "fetched_at": "",
+            "http_status": None,
         }
     ]
 
-    append_official_overrides_lifecycle_table(lines, rows)
+    report = render_official_overrides_markdown(
+        rows, Counter({"current_matches_override": 1}), Counter({"review_due": 1})
+    )
 
     expected = (
         "| MS名 | 項目 | 期限状態 | review_after | remove_after | 状態 | override | 取得値 |\n"
@@ -155,7 +177,7 @@ def test_official_overrides_lifecycle_table_non_empty_golden_bytes() -> None:
         "| Ζガンダム_LV1 | HP | review_due | 2026-08-01 | 2026-10-01 | "
         'current_matches_override | {"値": 20000} | [19000, null] |'
     ).encode("utf-8")
-    assert _bytes(lines) == expected
+    assert _section_table_bytes(report, "## 期限確認") == expected
 
 
 def test_rollback_rows_empty_golden_bytes() -> None:
