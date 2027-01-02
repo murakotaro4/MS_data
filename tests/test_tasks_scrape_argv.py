@@ -122,7 +122,20 @@ def test_ci_targets_are_registered_tasks():
     assert tasks.CI_TARGETS
     for name in tasks.CI_TARGETS:
         assert name in tasks.TASKS
+    assert "format-check" in tasks.CI_TARGETS
     assert tasks.CI_TARGETS[-1] == "validate-strict"
+
+
+def test_format_check_invokes_black_and_hints_fix_on_failure(
+    capture, monkeypatch, capsys
+):
+    assert tasks.task_format_check() == 0
+    assert capture == [("black", ("--check", "."))]
+    assert capsys.readouterr().err == ""
+
+    monkeypatch.setattr(tasks, "_run_python_module", lambda *_args: 1)
+    assert tasks.task_format_check() == 1
+    assert "ms_data.tasks format" in capsys.readouterr().err
 
 
 def test_field_completeness_out_uses_report_out_convention(capture, monkeypatch):

@@ -462,7 +462,9 @@ def test_cmd_merge_posts_resume_marker_only_on_ci_approval_timeout(
 
     assert cmd_merge(args, deps) == 1
 
-    comments = [c for c in calls if c[1:3] == ["api", "repos/owner/repo/issues/97/comments"]]
+    comments = [
+        c for c in calls if c[1:3] == ["api", "repos/owner/repo/issues/97/comments"]
+    ]
     summary = (tmp_path / "summary.md").read_text(encoding="utf-8")
     if posted:
         assert len(comments) == 1
@@ -488,7 +490,10 @@ def test_cmd_merge_keeps_failure_when_resume_marker_post_fails(
     )
     calls = []
     deps = _deps(
-        fake_time, [], calls, fail_on=lambda c: c[1:2] == ["api"] and "/comments" in c[2]
+        fake_time,
+        [],
+        calls,
+        fail_on=lambda c: c[1:2] == ["api"] and "/comments" in c[2],
     )
     args = build_parser().parse_args(_argv(tmp_path, "--run-id", "111"))
 

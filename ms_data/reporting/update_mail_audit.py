@@ -148,9 +148,7 @@ def _source_summary_issue(
     expected_status = (
         "partial_hold"
         if counts["held_record_count"]
-        else "approved_correction"
-        if counts["approved_record_count"]
-        else "ok"
+        else "approved_correction" if counts["approved_record_count"] else "ok"
     )
     issues = []
     if status != expected_status:

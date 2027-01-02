@@ -169,12 +169,12 @@ def test_custom_reports_dir_uses_manifest_logical_root(
     monkeypatch.chdir(tmp_path)
     manifest_data = _manifest()
     manifest_data["naming"]["reports_root"] = "logical_reports"
-    manifest_data["naming"]["diff_pattern"] = (
-        "logical_reports/diff_msdata_{report_date}.md"
-    )
-    manifest_data["naming"]["provenance_pattern"] = (
-        "logical_reports/provenance_{report_date}.json"
-    )
+    manifest_data["naming"][
+        "diff_pattern"
+    ] = "logical_reports/diff_msdata_{report_date}.md"
+    manifest_data["naming"][
+        "provenance_pattern"
+    ] = "logical_reports/provenance_{report_date}.json"
     manifest_data["entries"][0]["path_patterns"] = ["logical_reports/diff_msdata_*.md"]
     manifest = Path("reports_manifest.json")
     write_json(manifest, manifest_data)

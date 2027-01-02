@@ -27,7 +27,9 @@ def validate_custom_parts(data: Any, schema: dict[str, Any]) -> list[str]:
             continue
         key = (rec.get("name"), rec.get("level"))
         if key in seen:
-            messages.append(f"{index}: name+level が重複しています: {key[0]} LV{key[1]}")
+            messages.append(
+                f"{index}: name+level が重複しています: {key[0]} LV{key[1]}"
+            )
         seen.add(key)
     return messages
 

@@ -165,6 +165,18 @@ def task_format() -> int:
     return _run_python_module("black", ".")
 
 
+def task_format_check() -> int:
+    rc = _run_python_module("black", "--check", ".")
+    if rc != 0:
+        print(
+            "ERROR: black フォーマット差分があります。"
+            "`uv run python -m ms_data.tasks format`（または `uv run black .`）"
+            "を実行してください。",
+            file=sys.stderr,
+        )
+    return rc
+
+
 def task_lint() -> int:
     return _run_python_module("ruff", "check", ".")
 
@@ -186,6 +198,7 @@ CI_TARGETS: tuple[str, ...] = (
     "validate-weapons",
     "verify-snapshot-restore",
     "validate-custom-parts",
+    "format-check",
     "lint",
     "test-cov",
     "validate-strict",
@@ -814,6 +827,7 @@ TASKS: dict[str, Callable[[], int]] = {
     "help": task_help,
     "setup": task_setup,
     "format": task_format,
+    "format-check": task_format_check,
     "lint": task_lint,
     "test": task_test,
     "test-cov": task_test_cov,
