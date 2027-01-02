@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from ms_data import tasks
+from ms_data.core import task_runner
 from ms_data.scraping import custom_parts as cp
 from ms_data.validation import validate_custom_parts as vcp
 
@@ -263,7 +264,9 @@ def test_validator_reports_schema_and_duplicates(tmp_path: Path) -> None:
 
 def test_tasks_custom_parts_argv(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: list[tuple[str, ...]] = []
-    monkeypatch.setattr(tasks, "_run_python_module", lambda *a: captured.append(a) or 0)
+    monkeypatch.setattr(
+        task_runner, "run_python_module", lambda *a: captured.append(a) or 0
+    )
     monkeypatch.setenv("NO_NET", "1")
     monkeypatch.setenv("TTL", "3d")
     assert tasks.main(["custom-parts"]) == 0

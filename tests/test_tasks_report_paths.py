@@ -2,6 +2,7 @@ import tarfile
 from pathlib import Path
 
 import ms_data.tasks as tasks
+from ms_data.core import task_runner
 
 REPORT_DATE = "20260827"
 REPORT_OUTPUT_ENVS = (
@@ -27,7 +28,7 @@ def _collect_report_outputs(
         calls[module] = args
         return 0
 
-    monkeypatch.setattr(tasks, "_run_python_module", fake_run_python_module)
+    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
 
     outputs = {"provenance": tasks._provenance_out()}
     assert tasks.task_provenance() == 0

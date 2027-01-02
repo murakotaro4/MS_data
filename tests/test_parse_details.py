@@ -1,5 +1,4 @@
-from ms_data.scraping.detail_page import extract_source_rows
-from ms_data.scraping.scrape_msdata import parse_details
+from ms_data.scraping.detail_page import extract_source_rows, parse_details
 
 
 def test_parse_details_space_only_fixture(load_fixture):

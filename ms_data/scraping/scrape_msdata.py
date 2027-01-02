@@ -41,6 +41,7 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -58,13 +59,12 @@ from ms_data.net.cache_http import CacheConfig, CacheHTTP
 from ms_data.net.client import get_scraper_client
 from ms_data.pipeline import update_msdata
 from ms_data.pipeline.override_review import due_base_names, include_due_items
-from ms_data.scraping import defaults, detail_page, fetch_state
+from ms_data.scraping import cli_parser, defaults, detail_page, fetch_state
 from ms_data.scraping.change_detection import (
     find_latest_provenance,
     load_msdata_base_index,
     select_changed_index_items,
 )
-from ms_data.scraping.defaults import INDEX_URL
 from ms_data.scraping.detail_page import parse_details
 from ms_data.scraping.index_page import parse_index
 from ms_data.scraping.text_values import parse_iso_datetime, parse_ttl
@@ -110,7 +110,7 @@ def _write_json(path: Path, payload: Any) -> None:
 
 def cmd_index(args: argparse.Namespace) -> int:
     """一覧ページを取得し index レコードの JSON 配列を出力する。"""
-    url = args.url or INDEX_URL
+    url = args.url or defaults.INDEX_URL
     cache = _build_cache(args)
     started_at = datetime.now(timezone.utc)
     t_start = time.monotonic()
@@ -417,111 +417,18 @@ def cmd_labels(args: argparse.Namespace) -> int:
     return 0
 
 
-def _add_cache_args(
-    parser: argparse.ArgumentParser,
-    *,
-    with_rate: bool = False,
-    with_fetch_stats: bool = False,
-) -> None:
-    """キャッシュ取得・ネットワーク制御の共通引数を追加する。"""
-    if with_rate:
-        parser.add_argument(
-            "--rate", type=float, default=defaults.DEFAULT_CLI_RATE, help="req/sec"
-        )
-        parser.add_argument(
-            "--limit", type=int, default=0, help="最大レコード数（0=制限なし）"
-        )
-    parser.add_argument(
-        "--ttl",
-        default=defaults.DEFAULT_TTL,
-        help="キャッシュTTL（例: 7d, 72h, 3600s）",
-    )
-    parser.add_argument("--no-network", action="store_true")
-    parser.add_argument("--force", action="store_true")
-    if with_fetch_stats:
-        parser.add_argument(
-            "--fetch-stats-out",
-            default=paths.FETCH_STATS_JSON.as_posix(),
-            help="ネットワーク取得統計の出力先（空文字で無効化）",
-        )
-
-
-def build_parser() -> argparse.ArgumentParser:
-    ap = argparse.ArgumentParser(description=__doc__)
-    sub = ap.add_subparsers(dest="cmd", required=True)
-
-    p_idx = sub.add_parser(
-        "index", help="一覧ページから機体URLを抽出（キャッシュ対応）"
-    )
-    p_idx.add_argument("--url", default=INDEX_URL)
-    p_idx.add_argument("--out", default=paths.INDEX_JSON.as_posix())
-    _add_cache_args(p_idx, with_fetch_stats=True)
-    p_idx.set_defaults(func=cmd_index)
-
-    p_det = sub.add_parser(
-        "details", help="詳細ページからステータスを抽出しJSONL出力（キャッシュ対応）"
-    )
-    p_det.add_argument("--in", dest="input", required=True)
-    p_det.add_argument("--out", default=paths.DETAILS_JSONL.as_posix())
-    _add_cache_args(p_det, with_rate=True, with_fetch_stats=True)
-    p_det.add_argument(
-        "--detail-fetch-state-out", default=paths.DETAIL_FETCH_STATE_JSON.as_posix()
-    )
-    p_det.add_argument(
-        "--changed-only",
-        action="store_true",
-        help="セマンティック変化がないページをスキップ（コメント等の更新は無視）",
-    )
-    p_det.add_argument(
-        "--overrides-dir", type=Path, default=paths.OFFICIAL_OVERRIDES_DIR
-    )
-    p_det.set_defaults(func=cmd_details)
-
-    p_detect = sub.add_parser(
-        "detect-changed",
-        help="MS一覧の更新経過から再取得対象ページだけを抽出",
-    )
-    p_detect.add_argument("--in", dest="input", required=True)
-    p_detect.add_argument("--out", default=paths.CHANGED_INDEX_JSON.as_posix())
-    p_detect.add_argument(
-        "--meta-out", default=paths.CHANGED_INDEX_META_JSON.as_posix()
-    )
-    p_detect.add_argument("--reports-dir", default=paths.REPORTS_DIR.as_posix())
-    p_detect.add_argument("--previous-provenance", default="")
-    p_detect.add_argument("--msdata", default=paths.MSDATA.as_posix())
-    p_detect.add_argument("--freshness-window", default="1h")
-    p_detect.add_argument(
-        "--detail-fetch-state", default=paths.DETAIL_FETCH_STATE_JSON.as_posix()
-    )
-    p_detect.add_argument("--stale-detail-days", default="14")
-    p_detect.add_argument("--min-age-coverage", type=float, default=0.95)
-    p_detect.add_argument("--force-full", action="store_true")
-    p_detect.add_argument(
-        "--revalidate",
-        action="store_true",
-        help="一覧の更新経過と前回取得時刻を直接比較して再取得対象を選ぶ（週次再検証）",
-    )
-    p_detect.add_argument("--now", default="")
-    p_detect.add_argument(
-        "--overrides-dir", type=Path, default=paths.OFFICIAL_OVERRIDES_DIR
-    )
-    p_detect.set_defaults(func=cmd_detect_changed)
-
-    p_lbl = sub.add_parser(
-        "labels", help="行見出しの揺らぎ監査用データを抽出（キャッシュ対応）"
-    )
-    p_lbl.add_argument("--in", dest="input", required=True)
-    p_lbl.add_argument("--out", default=paths.LABELS_RAW_JSONL.as_posix())
-    _add_cache_args(p_lbl, with_rate=True)
-    p_lbl.set_defaults(func=cmd_labels)
-
-    return ap
+_COMMANDS: dict[str, Callable[[argparse.Namespace], int]] = {
+    "index": cmd_index,
+    "details": cmd_details,
+    "detect-changed": cmd_detect_changed,
+    "labels": cmd_labels,
+}
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = build_parser()
+    ap = cli_parser.build_parser(description=__doc__)
     args = ap.parse_args(argv)
-    return args.func(args)
+    return _COMMANDS[args.cmd](args)
 
 
 if __name__ == "__main__":

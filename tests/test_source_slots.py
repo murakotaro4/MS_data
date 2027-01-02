@@ -11,7 +11,8 @@ import pytest
 
 import ms_data.tasks as tasks
 from ms_data.audit import audit_official_overrides, source_slots
-from ms_data.pipeline import official_overrides, update_msdata
+from ms_data.core import task_runner
+from ms_data.pipeline import official_overrides, update_fast, update_msdata
 from ms_data.reporting import build_update_mail_body
 from ms_data.validation import validate_official_overrides_schema
 from ms_data.validation.validate_generated_reports import validate_reports
@@ -747,11 +748,11 @@ def test_fast_task_clears_previous_partial_error_even_on_empty_runs(
             )
         return 0
 
-    monkeypatch.setattr(tasks, "_run_python_module", run)
+    monkeypatch.setattr(task_runner, "run_python_module", run)
     monkeypatch.setattr(
-        tasks, "task_import_details", lambda: pytest.fail("empty import")
+        update_fast, "import_details", lambda: pytest.fail("empty import")
     )
-    assert tasks.task_update_fast() == 0
+    assert update_fast.run_update_fast() == 0
     assert (
         json.loads(Path("cache/source_slot_audit.json").read_text(encoding="utf-8"))
         == source_slots.empty_audit()

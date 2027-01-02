@@ -6,6 +6,12 @@ from typing import Any
 import pytest
 
 import ms_data.scraping.scrape_msdata as sm
+from ms_data.scraping.change_detection import (
+    find_latest_provenance,
+    select_changed_index_items,
+)
+from ms_data.scraping.index_page import parse_index
+from ms_data.scraping.text_values import parse_iso_datetime
 
 from helpers import write_json
 
@@ -63,15 +69,15 @@ def _select_changed(
     min_age_coverage: float = 0.95,
     **kwargs: Any,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    return sm.select_changed_index_items(
+    return select_changed_index_items(
         items,
         previous_generated_at=(
-            sm.parse_iso_datetime(previous_generated_at)
+            parse_iso_datetime(previous_generated_at)
             if previous_generated_at is not None
             else None
         ),
         previous_msdata_index=previous_msdata_index or {},
-        now=sm.parse_iso_datetime(now),
+        now=parse_iso_datetime(now),
         freshness_window_seconds=freshness_window_seconds,
         min_age_coverage=min_age_coverage,
         **kwargs,
@@ -150,7 +156,7 @@ def test_parse_index_extracts_updated_age_metadata():
     </body></html>
     """
 
-    assert sm.parse_index(html) == [
+    assert parse_index(html) == [
         {
             "name": "ザクⅡ",
             "url": _page_url(343),
@@ -192,7 +198,7 @@ def test_parse_index_includes_steam_limited_entries():
     </body></html>
     """
 
-    items = sm.parse_index(html)
+    items = parse_index(html)
 
     assert [item["name"] for item in items] == [
         "ウイングガンダムゼロ【EW】",
@@ -208,7 +214,7 @@ def test_parse_index_includes_steam_limited_entries():
 
 
 def test_parse_iso_datetime_assumes_utc_for_naive_timestamp():
-    parsed = sm.parse_iso_datetime("2026-03-05T14:47:11")
+    parsed = parse_iso_datetime("2026-03-05T14:47:11")
     assert parsed.tzinfo is not None
     assert parsed.utcoffset().total_seconds() == 0
 
@@ -335,7 +341,7 @@ def test_find_latest_provenance_discovers_nested_year_month_layout(tmp_path: Pat
         nested / "provenance_20260305.json", {"generated_at": "2026-03-05T14:47:11Z"}
     )
 
-    path, data = sm.find_latest_provenance(tmp_path / "reports")
+    path, data = find_latest_provenance(tmp_path / "reports")
 
     assert path == nested / "provenance_20260305.json"
     assert data == {"generated_at": "2026-03-05T14:47:11Z"}
