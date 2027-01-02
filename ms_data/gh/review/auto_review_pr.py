@@ -9,15 +9,15 @@ from typing import TYPE_CHECKING, Any
 
 from ms_data.core.dates import JST
 from ms_data.gh import pr_payload
-from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
-from ms_data.gh.auto_review_gate import is_active_finding
-from ms_data.gh.auto_review_markers import parse_stop_marker
 from ms_data.gh.gh_json import login_of as _login
 from ms_data.gh.outputs import write_github_output
 from ms_data.gh.pr_payload import HEAD_REF_DATE_RE
+from ms_data.gh.review.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
+from ms_data.gh.review.auto_review_gate import is_active_finding
+from ms_data.gh.review.auto_review_markers import parse_stop_marker
 
 if TYPE_CHECKING:
-    from ms_data.gh.auto_review_merge import GitHubClient
+    from ms_data.gh.review.auto_review_merge import GitHubClient
 
 RESUME_STOP_REASONS = frozenset(
     {"codex_no_response", "codex_disconnected", "ci_approval_timeout"}

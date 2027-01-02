@@ -2,8 +2,8 @@
 
 import pytest
 
-from ms_data.gh import auto_review_pr as mod
-from ms_data.gh.auto_review_markers import stop_marker
+from ms_data.gh.review import auto_review_pr as mod
+from ms_data.gh.review.auto_review_markers import stop_marker
 
 SHA = "a" * 40
 

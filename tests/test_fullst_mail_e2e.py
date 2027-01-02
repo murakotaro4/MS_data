@@ -5,10 +5,10 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 
-from ms_data.reporting.build_update_mail_body import main
+from ms_data.notify.build_update_mail_body import main
+from ms_data.notify.update_mail_html import prepare_update_mail
+from ms_data.notify.update_mail_model import enhancement_lines, localize_mail_body
 from ms_data.reporting.report_msdata_diff import build_report_lines
-from ms_data.reporting.update_mail_html import prepare_update_mail
-from ms_data.reporting.update_mail_model import enhancement_lines, localize_mail_body
 
 
 def test_actual_20261009_mail_comparison(tmp_path: Path) -> None:

@@ -48,7 +48,7 @@ Release（`raw-snapshot-*`）は取得時の生 HTML スナップショットと
 
 同じ機体のページを取得できても、2回続けて機体データを読み取れなかった場合は、差分がなくても件名が【要対応】になります。本文に表示された機体のページで、必須項目の空欄や表の見出しを確認してください。読み取りに成功すると、その機体の警告は消えます。
 
-送信せずにプレビューを作成する場合は、`uv run python -m ms_data.reporting.build_update_mail_body` の既存引数に `--html-out <出力先.html>` を追加してください。送信 CLI は任意の `--html-body <本文.html>` に対応し、省略時は従来どおりテキストのみ送信します。
+送信せずにプレビューを作成する場合は、`uv run python -m ms_data.notify.build_update_mail_body` の既存引数に `--html-out <出力先.html>` を追加してください。送信 CLI は任意の `--html-body <本文.html>` に対応し、省略時は従来どおりテキストのみ送信します。
 
 ### 取得元スロット異常の部分保留
 
@@ -142,7 +142,7 @@ uv sync --dev
 - `ms_data/`: Python パッケージ本体
   - `core/` 共通ユーティリティ / `net/` HTTP・キャッシュ / `scraping/` atwiki 取得
   - `pipeline/` 取り込み・正規化 / `validation/` 検証 / `audit/` 監査
-  - `reporting/` レポート生成 / `gh/` GitHub 連携 / `notify/` メール
+  - `reporting/` レポート生成 / `gh/` GitHub 連携（`gh/review/` 自動レビュー・マージ） / `notify/` 通知メール
   - `tasks.py`: 全ターゲットのディスパッチャ
 - `tests/`: ユニットテスト
 - `schema/`: JSON Schema（→ [schema/README.md](schema/README.md)）

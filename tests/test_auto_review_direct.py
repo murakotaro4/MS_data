@@ -2,7 +2,7 @@ from argparse import Namespace
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from ms_data.gh import auto_review_markers, auto_review_pr, auto_review_wait
+from ms_data.gh.review import auto_review_markers, auto_review_pr, auto_review_wait
 
 CODEX_BOT = "chatgpt-codex-connector[bot]"
 HEAD_SHA = "abc123"
@@ -108,7 +108,7 @@ def test_poll_for_response_breaks_when_poll_interval_is_zero(fake_gh, fake_time)
         "terminal_count": 0,
         "review_complete": False,
     }
-    from ms_data.gh.argtypes import ReviewDeps
+    from ms_data.gh.review.argtypes import ReviewDeps
 
     deps = replace(
         ReviewDeps.default(),

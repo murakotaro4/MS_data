@@ -32,12 +32,9 @@ class ReviewDeps:
         """本番実装を遅延 import し、循環 import を避けて構成する。"""
         import time
 
-        from ms_data.gh import (
-            auto_review_merge,
-            auto_review_pr,
-            gh_json,
-            notify_review_stop,
-        )
+        from ms_data.gh import gh_json
+        from ms_data.gh.review import auto_review_merge, auto_review_pr
+        from ms_data.notify import review_stop
 
         return cls(
             client=auto_review_merge.GitHubClient,
@@ -45,7 +42,7 @@ class ReviewDeps:
             run_gh=gh_json.run_gh,
             collect_metrics=auto_review_merge.collect_review_metrics,
             ensure_comment=auto_review_merge.ensure_review_comment,
-            notify_stop=notify_review_stop.notify_review_stop,
+            notify_stop=review_stop.notify_review_stop,
             run_url=auto_review_pr.github_run_url,
         )
 

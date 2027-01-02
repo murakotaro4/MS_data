@@ -50,7 +50,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge resolve-target-pr \
+          uv run python -m ms_data.gh.review.auto_review_merge resolve-target-pr \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --run-id "${{ steps.prepare.outputs.run_id }}" \
             --run-created-at "${{ steps.prepare.outputs.run_created_at }}" \
@@ -86,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge establish-baseline \
+          uv run python -m ms_data.gh.review.auto_review_merge establish-baseline \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --github-output "$GITHUB_OUTPUT"
@@ -114,7 +114,7 @@ jobs:
           else
             export GH_TOKEN="${GITHUB_TOKEN_DEFAULT}"
           fi
-          uv run python -m ms_data.gh.auto_review_merge wait-for-review \
+          uv run python -m ms_data.gh.review.auto_review_merge wait-for-review \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --head-sha "${{ steps.resolve.outputs.head_sha }}" \
@@ -135,7 +135,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TRIGGER_COMMENT_IDS: ${{ steps.wait.outputs.trigger_comment_ids }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge check-gate \
+          uv run python -m ms_data.gh.review.auto_review_merge check-gate \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --head-sha "${{ steps.resolve.outputs.head_sha }}" \
@@ -151,7 +151,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge export-findings \
+          uv run python -m ms_data.gh.review.auto_review_merge export-findings \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --head-sha "${{ steps.resolve.outputs.head_sha }}" \
@@ -165,7 +165,7 @@ jobs:
           FINDINGS: ${{ steps.gate.outputs.findings }}
           STOP_REASON: ${{ steps.gate.outputs.stop_reason }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge record-stop \
+          uv run python -m ms_data.gh.review.auto_review_merge record-stop \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --head-sha "${{ steps.resolve.outputs.head_sha }}" \
@@ -202,7 +202,7 @@ jobs:
           if [[ "${STOP_REASON}" == "findings" ]]; then
             args+=(--findings-json "${RUNNER_TEMP}/codex_findings.json")
           fi
-          uv run python -m ms_data.gh.notify_review_stop "${args[@]}"
+          uv run python -m ms_data.notify.review_stop "${args[@]}"
 
       - id: merge
         name: Merge pull request
@@ -210,7 +210,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge merge \
+          uv run python -m ms_data.gh.review.auto_review_merge merge \
             --repo "${{ steps.prepare.outputs.repo }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
             --head-ref "${{ steps.resolve.outputs.head_ref }}" \
@@ -230,7 +230,7 @@ jobs:
           FINDINGS: ${{ steps.gate.outputs.findings }}
           STOP_REASON: ${{ steps.gate.outputs.stop_reason }}
         run: |
-          uv run python -m ms_data.gh.auto_review_merge write-report \
+          uv run python -m ms_data.gh.review.auto_review_merge write-report \
             --report-date "${{ steps.resolve.outputs.report_date }}" \
             --run-id "${{ steps.prepare.outputs.run_id }}" \
             --pr-number "${{ steps.resolve.outputs.pr }}" \
@@ -312,7 +312,7 @@ jobs:
           if [[ "${PAT_AVAILABLE}" == "true" ]]; then
             export CODEX_TRIGGER_TOKEN="${CODEX_TRIGGER_PAT}"
           fi
-          uv run python -m ms_data.gh.auto_review_merge resume \
+          uv run python -m ms_data.gh.review.auto_review_merge resume \
             --repo "${GITHUB_REPOSITORY}" \
             --run-id "${GITHUB_RUN_ID}" \
             --pat-available "${PAT_AVAILABLE}" \

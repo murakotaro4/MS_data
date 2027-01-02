@@ -20,13 +20,13 @@ from hypothesis import strategies as st
 from hypothesis.errors import InvalidArgument
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
-from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
-from ms_data.gh.auto_review_gate import (
+from ms_data.gh.review.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
+from ms_data.gh.review.auto_review_gate import (
     DISCONNECT_PREFIX,
     NO_ISSUES_PREFIX,
     evaluate,
 )
-from ms_data.gh.pr_merge import merge_pull_request
+from ms_data.gh.review.pr_merge import merge_pull_request
 
 from auto_review_helpers import codex_summary_body
 

@@ -488,7 +488,7 @@ jobs:
           body_path="$RUNNER_TEMP/msdata_no_change_mail.txt"
           html_path="$RUNNER_TEMP/msdata_no_change_mail.html"
           subject_path="$RUNNER_TEMP/msdata_no_change_mail_subject.txt"
-          uv run python -m ms_data.reporting.build_update_mail_body \
+          uv run python -m ms_data.notify.build_update_mail_body \
             --report-date "${REPORT_DATE}" \
             --result "成功（差分なし）" \
             --changed "false" \
@@ -580,7 +580,7 @@ jobs:
         if: steps.source_slots.outputs.held_record_count > 0 && env.DRY_RUN != 'true'
         continue-on-error: true
         run: |
-          uv run python -m ms_data.reporting.build_update_mail_body \
+          uv run python -m ms_data.notify.build_update_mail_body \
             --report-date "${REPORT_DATE}" \
             --result "部分保留エラー（対応要・正常な更新候補は通常レビュー継続）" \
             --changed "${{ steps.changes.outputs.changed }}" \

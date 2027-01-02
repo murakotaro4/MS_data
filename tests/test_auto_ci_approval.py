@@ -7,9 +7,9 @@ from dataclasses import replace
 
 import pytest
 
-from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_ci_approval import approve_and_wait_ci
-from ms_data.gh.pr_merge import merge_pull_request
+from ms_data.gh.review.argtypes import ReviewDeps
+from ms_data.gh.review.auto_ci_approval import approve_and_wait_ci
+from ms_data.gh.review.pr_merge import merge_pull_request
 
 REF = "data/auto-update-20261016"
 SHA = "a" * 40
@@ -280,7 +280,7 @@ def test_no_merge_when_approval_or_ci_does_not_succeed(
 
 @pytest.mark.parametrize("filename", ["data/custom_parts.json", "data/weapons.json"])
 def test_extra_data_file_is_allowed_only_with_msdata(filename):
-    from ms_data.gh.auto_ci_approval import EXTRA_DATA_FILES, _data_files_only
+    from ms_data.gh.review.auto_ci_approval import EXTRA_DATA_FILES, _data_files_only
 
     date = "20261108"
     msdata = {"filename": "msData.json", "status": "modified"}
@@ -294,7 +294,7 @@ def test_extra_data_file_is_allowed_only_with_msdata(filename):
 
 
 def test_extra_data_files_can_be_combined_but_unlisted_files_are_rejected():
-    from ms_data.gh.auto_ci_approval import _data_files_only
+    from ms_data.gh.review.auto_ci_approval import _data_files_only
 
     date = "20261108"
     msdata = {"filename": "msData.json", "status": "modified"}

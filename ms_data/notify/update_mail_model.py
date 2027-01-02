@@ -11,12 +11,12 @@ from ms_data.notify.subjects import (
     STATUS_UNCHANGED,
     format_subject,
 )
-from ms_data.reporting.update_mail_audit_cards import MailCard, build_audit_cards
-from ms_data.reporting.update_mail_fetch import (
+from ms_data.notify.update_mail_audit_cards import MailCard, build_audit_cards
+from ms_data.notify.update_mail_fetch import (
     build_fetch_attention,
     build_technical_lines,
 )
-from ms_data.reporting.update_mail_markdown import (
+from ms_data.notify.update_mail_markdown import (
     _facts,
     _sections,
     enhancement_lines,
@@ -179,7 +179,7 @@ def localize_mail_body(body: str, *, view: MailView | None = None) -> str:
     """同じ表示モデルから、結果・対応・根拠・技術情報の順のテキストを生成する。"""
     if view is None:
         # 最終HTMLのUTF-8サイズで選んだ表示を、テキストにも共有する。
-        from ms_data.reporting.update_mail_html import prepare_update_mail
+        from ms_data.notify.update_mail_html import prepare_update_mail
 
         view, _ = prepare_update_mail(body)
     lines = [
@@ -195,7 +195,7 @@ def localize_mail_body(body: str, *, view: MailView | None = None) -> str:
 
     def append_cards(title: str, cards: list[MailCard]) -> None:
         if view.condensed:
-            from ms_data.reporting.update_mail_display import group_card_actions
+            from ms_data.notify.update_mail_display import group_card_actions
 
             cards = group_card_actions(cards)
         if cards:

@@ -3,9 +3,9 @@ from pathlib import Path
 import pytest
 from bs4 import BeautifulSoup
 
-from ms_data.reporting import build_update_mail_body
+from ms_data.notify import build_update_mail_body
+from ms_data.notify.update_mail_html import prepare_update_mail
 from ms_data.reporting.report_msdata_diff import build_report_lines
-from ms_data.reporting.update_mail_html import prepare_update_mail
 
 ROOT = Path(__file__).resolve().parents[1]
 

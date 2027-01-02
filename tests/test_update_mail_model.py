@@ -8,9 +8,9 @@ from ms_data.audit.audit_official_overrides import render_markdown
 from ms_data.audit.detect_msdata_rollbacks import render_report
 from ms_data.audit.source_slots import empty_audit
 from ms_data.audit.source_slots import render_markdown as render_source
-from ms_data.reporting.build_update_mail_body import main
-from ms_data.reporting.update_mail_html import prepare_update_mail
-from ms_data.reporting.update_mail_model import build_mail_view, localize_mail_body
+from ms_data.notify.build_update_mail_body import main
+from ms_data.notify.update_mail_html import prepare_update_mail
+from ms_data.notify.update_mail_model import build_mail_view, localize_mail_body
 
 
 def _render_html(body: str) -> str:
@@ -633,7 +633,7 @@ def test_override_primary_states_are_disjoint_and_cover_evidence_targets(
 def test_low_age_coverage_is_raised_to_top_warning_and_subject(
     coverage: str, threshold: str, warned: bool, shown: str
 ) -> None:
-    from ms_data.reporting.update_mail_model import build_mail_view, mail_subject
+    from ms_data.notify.update_mail_model import build_mail_view, mail_subject
 
     threshold_line = f"- min_age_coverage: {threshold}\n" if threshold else ""
     view = build_mail_view(

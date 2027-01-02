@@ -182,7 +182,7 @@ jobs:
           body_path="$RUNNER_TEMP/msdata_merged_mail.txt"
           html_path="$RUNNER_TEMP/msdata_merged_mail.html"
           subject_path="$RUNNER_TEMP/msdata_merged_mail_subject.txt"
-          uv run python -m ms_data.reporting.build_update_mail_body \
+          uv run python -m ms_data.notify.build_update_mail_body \
             --report-date "${{ steps.report.outputs.report_date }}" \
             --result "マージ済み" \
             --changed "true" \

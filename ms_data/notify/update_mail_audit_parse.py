@@ -6,7 +6,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 
-from ms_data.reporting.update_mail_markdown import _cells, _count, _facts, _plain
+from ms_data.notify.update_mail_markdown import _cells, _count, _facts, _plain
 
 AUDIT_SUMMARY_HEADINGS = (
     "巻き戻りガード",

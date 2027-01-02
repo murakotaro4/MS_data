@@ -14,8 +14,8 @@ from typing import Any
 from urllib.parse import urlencode
 
 from ms_data.gh import gh_json
-from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_ci_approval import approve_and_wait_ci
+from ms_data.gh.review.argtypes import ReviewDeps
+from ms_data.gh.review.auto_ci_approval import approve_and_wait_ci
 
 
 @dataclass(frozen=True)

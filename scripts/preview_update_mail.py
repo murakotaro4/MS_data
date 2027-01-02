@@ -6,11 +6,11 @@ import argparse
 from pathlib import Path
 
 from ms_data.gh.notify_failure import build_failure_details, build_failure_notice
-from ms_data.gh.notify_review_stop import build_notice
+from ms_data.notify.build_update_mail_body import main as build_mail
 from ms_data.notify.notice_html import Notice, render_notice_html, render_notice_text
-from ms_data.reporting.build_update_mail_body import main as build_mail
-from ms_data.reporting.update_mail_html import prepare_update_mail
-from ms_data.reporting.update_mail_model import localize_mail_body
+from ms_data.notify.review_stop import build_notice
+from ms_data.notify.update_mail_html import prepare_update_mail
+from ms_data.notify.update_mail_model import localize_mail_body
 
 
 def main() -> None:

@@ -3,7 +3,8 @@ from pathlib import Path
 
 import pytest
 
-from ms_data.gh.notify_review_stop import (
+from ms_data.notify.notice_html import render_notice_html, render_notice_text
+from ms_data.notify.review_stop import (
     CONNECTOR_SETTINGS_URL,
     MANUAL_RECOVERY_HINT,
     MAX_FINDING_TITLE_CHARS,
@@ -16,7 +17,6 @@ from ms_data.gh.notify_review_stop import (
     parse_args,
     summarize_finding,
 )
-from ms_data.notify.notice_html import render_notice_html, render_notice_text
 
 # PR #339 の停止メールに生で混入した Codex コメント本文（2026-10-20）
 CODEX_BODY_339 = (
@@ -298,7 +298,7 @@ def test_parse_args_and_main_send_mail(monkeypatch: pytest.MonkeyPatch):
 
     calls: list[dict] = []
     monkeypatch.setattr(
-        "ms_data.gh.notify_review_stop.notify_review_stop",
+        "ms_data.notify.review_stop.notify_review_stop",
         lambda **kwargs: calls.append(kwargs) or 0,
     )
     assert main(argv) == 0

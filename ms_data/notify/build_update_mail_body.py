@@ -8,8 +8,8 @@ import os
 import re
 from pathlib import Path
 
-from ms_data.reporting.update_mail_html import prepare_update_mail
-from ms_data.reporting.update_mail_model import (
+from ms_data.notify.update_mail_html import prepare_update_mail
+from ms_data.notify.update_mail_model import (
     DETAIL_LABELS,
     build_mail_view,
     localize_mail_body,

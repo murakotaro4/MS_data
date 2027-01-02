@@ -1,30 +1,30 @@
 import pytest
 
-from ms_data.gh.argtypes import (
+from ms_data.gh.pr_payload import source_run_id_from_body
+from ms_data.gh.review.argtypes import (
     GITHUB_ACTIONS_BOT,
     ReviewDeps,
     _bool_text,
     _int_or_none,
     _positive_int,
 )
-from ms_data.gh.auto_review_markers import (
+from ms_data.gh.review.auto_review_markers import (
     find_latest_bot_comment,
     recovered_marker,
     retry_marker,
     review_marker,
     stop_marker,
 )
-from ms_data.gh.auto_review_pr import (
+from ms_data.gh.review.auto_review_pr import (
     jst_report_date,
     later_iso8601,
     latest_force_push_created_at,
     resolve_target_pr,
     select_resume_candidates,
 )
-from ms_data.gh.auto_review_resume import _merge_and_notify
-from ms_data.gh.auto_review_wait import build_auto_review_report
-from ms_data.gh.pr_payload import source_run_id_from_body
-from ms_data.gh.review_threads import fetch_resolved_review_comment_ids
+from ms_data.gh.review.auto_review_resume import _merge_and_notify
+from ms_data.gh.review.auto_review_wait import build_auto_review_report
+from ms_data.gh.review.review_threads import fetch_resolved_review_comment_ids
 
 
 def test_jst_report_date_uses_workflow_run_created_at():

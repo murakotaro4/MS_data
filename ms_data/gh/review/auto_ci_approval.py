@@ -6,7 +6,6 @@ import subprocess
 from datetime import datetime
 from typing import Any
 
-from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
 from ms_data.gh.gh_json import gh_api_json
 from ms_data.gh.pr_payload import (
     HEAD_REF_DATE_RE,
@@ -16,6 +15,7 @@ from ms_data.gh.pr_payload import (
     head_sha,
     source_run_id_from_body,
 )
+from ms_data.gh.review.argtypes import GITHUB_ACTIONS_BOT, ReviewDeps
 
 
 def _get(endpoint: str, deps: ReviewDeps, *, paginate: bool = False) -> Any:

@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from ms_data.reporting import build_update_mail_body
+from ms_data.notify import build_update_mail_body
 
 ROOT = Path(__file__).resolve().parents[1]
 
