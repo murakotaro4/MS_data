@@ -2,105 +2,136 @@
 
 import json
 from argparse import Namespace
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from ms_data.gh.review import auto_review_resume
 from ms_data.gh.review.argtypes import ReviewDeps
-from ms_data.gh.review.auto_review_markers import recovered_marker, stop_marker
-from ms_data.gh.review.auto_review_merge import main
+from ms_data.gh.review.auto_review_markers import recovered_marker
 
 from auto_review_helpers import (
     BASELINE,
     HEAD_SHA,
     PAT_LOGIN,
+    REPO,
+    auto_update_pr,
+    ci_run,
     codex_finding,
+    make_deps,
     metrics,
+    pr_view_json,
     run_main,
+    script_merge_gh,
     script_metrics,
-    successful_ci_runs,
+    stop_comment,
 )
+
+PENDING = {"merge_ok": False, "finding_count": 0, "stop_reason": "no_response"}
+FINDINGS = {"merge_ok": False, "finding_count": 1, "stop_reason": "findings"}
+MERGE_OK = {"merge_ok": True, "finding_count": 0, "stop_reason": "none"}
+
+
+def _prepare_client(
+    fake_gh,
+    *,
+    pulls: list[dict] | None = None,
+    comments_by_pr: dict[str, list[dict]] | None = None,
+    head_sha: str = HEAD_SHA,
+) -> None:
+    fake_gh.responses["/pulls?state=open"] = (
+        pulls
+        if pulls is not None
+        else [
+            auto_update_pr(
+                number=97,
+                report_date="20260531",
+                head_sha=head_sha,
+                created_at=BASELINE,
+                body="source_run_id:111",
+            )
+        ]
+    )
+    comments = (
+        comments_by_pr
+        if comments_by_pr is not None
+        else {
+            "97": [
+                stop_comment(
+                    "codex_no_response", head_sha, run_id="99", created_at=BASELINE
+                )
+            ]
+        }
+    )
+    for pr_number, items in comments.items():
+        fake_gh.responses[f"/issues/{pr_number}/comments"] = items
+    fake_gh.responses[f"/commits/{head_sha}"] = {
+        "commit": {"committer": {"date": BASELINE}}
+    }
+
+
+def _resume_argv(
+    tmp_path: Path,
+    *,
+    run_id: str = "555",
+    pat_available: str = "false",
+    extra: tuple[str, ...] = (),
+) -> list[str]:
+    return [
+        "resume",
+        "--repo",
+        REPO,
+        "--run-id",
+        run_id,
+        "--pat-available",
+        pat_available,
+        *extra,
+        "--github-output",
+        str(tmp_path / "out.txt"),
+        "--step-summary",
+        str(tmp_path / "summary.md"),
+    ]
+
+
+def _args(tmp_path: Path, *, pat_available: str, pat_login: str = "") -> Namespace:
+    return Namespace(
+        repo=REPO,
+        run_id="555",
+        max_candidates="3",
+        retry_wait_seconds="60",
+        poll_seconds="30",
+        pat_available=pat_available,
+        pat_login=pat_login,
+        github_output=tmp_path / "output.txt",
+        step_summary=tmp_path / "summary.md",
+    )
+
+
+def _deps(fake_gh, fake_time, **changes) -> ReviewDeps:
+    defaults: dict = {"collect_metrics": lambda **_: PENDING}
+    defaults.update(changes)
+    return make_deps(fake_gh=fake_gh, fake_time=fake_time, **defaults)
 
 
 def test_cmd_resume_honors_injected_deps_through_merge_and_notify(
     fake_gh, fake_time, read_github_output, tmp_path
 ):
-    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
-    fake_gh.responses["/pulls?state=open"] = [
-        {
-            "number": 97,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "base": {"ref": "main"},
-            "head": {
-                "ref": "data/auto-update-20260531",
-                "sha": HEAD_SHA,
-                "repo": {"full_name": "owner/repo"},
-            },
-            "body": "source_run_id:111",
-        }
-    ]
-    fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 1,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stopped\n\n{stop}",
-        }
-    ]
-    fake_gh.responses[f"/commits/{HEAD_SHA}"] = {
-        "commit": {"committer": {"date": BASELINE}}
-    }
-
+    _prepare_client(fake_gh)
     fake_gh.responses["/pulls/97"] = {"head": {"sha": HEAD_SHA}}
-    gh_calls: list[list[str]] = []
-
-    views = iter(
+    gh_calls, fake_run_gh = script_merge_gh(
         [
-            {"state": "OPEN", "headRefOid": HEAD_SHA, "mergeCommit": None},
-            {
-                "state": "MERGED",
-                "headRefOid": HEAD_SHA,
-                "mergeCommit": {"oid": "merge-sha"},
-            },
-        ]
+            pr_view_json("OPEN", head_sha=HEAD_SHA),
+            pr_view_json("MERGED", head_sha=HEAD_SHA, merge_sha="merge-sha"),
+        ],
+        head_sha=HEAD_SHA,
     )
 
-    def fake_run_gh(command):
-        gh_calls.append(command)
-        if command[1:2] == ["api"] and "/actions/workflows/ci.yml/runs?" in command[2]:
-            return successful_ci_runs(HEAD_SHA)
-        if command[1:3] == ["pr", "view"]:
-            return json.dumps(next(views))
-        return ""
-
-    deps = replace(
-        ReviewDeps.default(),
-        client=lambda _: fake_gh,
-        clock=fake_time,
+    rc = run_main(
+        _resume_argv(tmp_path, run_id="555", pat_available="false"),
+        fake_gh,
+        fake_time,
         run_gh=fake_run_gh,
         collect_metrics=lambda **_: metrics(merge_ok=True, review_complete=True),
-    )
-
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
-    rc = main(
-        [
-            "resume",
-            "--repo",
-            "owner/repo",
-            "--run-id",
-            "555",
-            "--pat-available",
-            "false",
-            "--github-output",
-            str(out),
-            "--step-summary",
-            str(summary),
-        ],
-        deps_factory=lambda: deps,
     )
 
     assert rc == 0
@@ -115,91 +146,58 @@ def test_cmd_resume_honors_injected_deps_through_merge_and_notify(
         ["workflow", "run"],
         ["api", "repos/owner/repo/issues/97/comments"],
     ]
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["merged_count"] == "1"
-    assert "- merged: #97 (merge-sha)" in summary.read_text(encoding="utf-8")
+    assert "- merged: #97 (merge-sha)" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
+    )
+
+
+def _set_gh_env(monkeypatch, run_id: str) -> None:
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", REPO)
+    monkeypatch.setenv("GITHUB_RUN_ID", run_id)
+
+
+def _record_notify():
+    calls: list[dict] = []
+
+    def fake_notify(**kwargs):
+        calls.append(kwargs)
+        return 0
+
+    return calls, fake_notify
 
 
 def test_cmd_resume_stops_on_findings_without_retry(
     fake_gh, read_github_output, tmp_path, monkeypatch
 ):
-    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
-    fake_gh.responses["/pulls?state=open"] = [
-        {
-            "number": 97,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "base": {"ref": "main"},
-            "head": {
-                "ref": "data/auto-update-20260531",
-                "sha": HEAD_SHA,
-                "repo": {"full_name": "owner/repo"},
-            },
-            "body": "source_run_id:111",
-        }
-    ]
-    fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 1,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stopped\n\n{stop}",
-        }
-    ]
-    fake_gh.responses[f"/commits/{HEAD_SHA}"] = {
-        "commit": {"committer": {"date": BASELINE}}
-    }
+    _prepare_client(fake_gh)
     fake_gh.responses["/pulls/97/comments"] = [codex_finding()]
-
-    notify_calls: list[dict] = []
-
-    def fake_notify(**kwargs):
-        notify_calls.append(kwargs)
-        return 0
-
+    notify_calls, fake_notify = _record_notify()
     ensure_calls: list[dict] = []
 
     def fake_ensure(**kwargs):
         ensure_calls.append(kwargs)
         raise AssertionError("findings 停止時に retry 投稿してはならない")
 
-    _, collect = script_metrics(
-        [
-            metrics(
-                finding_count=1,
-                review_complete=True,
-                merge_ok=False,
-                stop_reason="findings",
-            )
-        ],
-    )
-
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
-    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
-    monkeypatch.setenv("GITHUB_RUN_ID", "555")
+    _, collect = script_metrics([metrics(**FINDINGS, review_complete=True)])
+    _set_gh_env(monkeypatch, "555")
 
     rc = run_main(
-        [
-            "resume",
-            "--repo",
-            "owner/repo",
-            "--run-id",
-            "555",
-            "--pat-available",
-            "true",
-            "--pat-login",
-            PAT_LOGIN,
-            "--retry-wait-seconds",
-            "60",
-            "--poll-seconds",
-            "30",
-            "--github-output",
-            str(out),
-            "--step-summary",
-            str(summary),
-        ],
+        _resume_argv(
+            tmp_path,
+            run_id="555",
+            pat_available="true",
+            extra=(
+                "--pat-login",
+                PAT_LOGIN,
+                "--retry-wait-seconds",
+                "60",
+                "--poll-seconds",
+                "30",
+            ),
+        ),
         fake_gh,
         collect_metrics=collect,
         ensure_comment=fake_ensure,
@@ -217,9 +215,10 @@ def test_cmd_resume_stops_on_findings_without_retry(
         notify_calls[0]["run_url"] == "https://github.com/owner/repo/actions/runs/555"
     )
     assert any("reason:codex_findings" in body for _, body in fake_gh.posted_comments)
-    text = summary.read_text(encoding="utf-8")
-    assert "- stopped_findings: #97" in text
-    outputs = read_github_output(out)
+    assert "- stopped_findings: #97" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
+    )
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["merged_count"] == "0"
     assert outputs["pending_count"] == "0"
 
@@ -230,96 +229,53 @@ def test_cmd_resume_processes_only_newest_and_supersedes_older(
     # 各 PR は main 基点の全量スナップショットのため、旧日 PR を後からマージすると
     # データが巻き戻る。最新日 1 件のみ処理し、旧日は superseded として残す。
     old_sha = "old-sha"
-    stop_new = stop_marker("codex_no_response", "99", HEAD_SHA)
-    stop_old = stop_marker("codex_no_response", "98", old_sha)
-    fake_gh.responses["/pulls?state=open"] = [
-        {
-            "number": 96,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "base": {"ref": "main"},
-            "head": {
-                "ref": "data/auto-update-20260530",
-                "sha": old_sha,
-                "repo": {"full_name": "owner/repo"},
-            },
-            "body": "source_run_id:110",
-        },
-        {
-            "number": 97,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "base": {"ref": "main"},
-            "head": {
-                "ref": "data/auto-update-20260531",
-                "sha": HEAD_SHA,
-                "repo": {"full_name": "owner/repo"},
-            },
-            "body": "source_run_id:111",
-        },
-    ]
-    fake_gh.responses["/issues/96/comments"] = [
-        {
-            "id": 1,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stopped\n\n{stop_old}",
-        }
-    ]
-    fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 2,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stopped\n\n{stop_new}",
-        }
-    ]
-    fake_gh.responses[f"/commits/{HEAD_SHA}"] = {
-        "commit": {"committer": {"date": BASELINE}}
-    }
-    fake_gh.responses["/pulls/97/comments"] = [codex_finding()]
-
-    notify_calls: list[dict] = []
-
-    def fake_notify(**kwargs):
-        notify_calls.append(kwargs)
-        return 0
-
-    calls, collect = script_metrics(
-        [
-            metrics(
-                finding_count=1,
-                review_complete=True,
-                merge_ok=False,
-                stop_reason="findings",
-            )
+    _prepare_client(
+        fake_gh,
+        pulls=[
+            auto_update_pr(
+                number=96,
+                report_date="20260530",
+                head_sha=old_sha,
+                created_at=BASELINE,
+                body="source_run_id:110",
+            ),
+            auto_update_pr(
+                number=97,
+                report_date="20260531",
+                head_sha=HEAD_SHA,
+                created_at=BASELINE,
+                body="source_run_id:111",
+            ),
         ],
+        comments_by_pr={
+            "96": [
+                stop_comment(
+                    "codex_no_response", old_sha, run_id="98", created_at=BASELINE
+                )
+            ],
+            "97": [
+                stop_comment(
+                    "codex_no_response",
+                    HEAD_SHA,
+                    run_id="99",
+                    comment_id=2,
+                    created_at=BASELINE,
+                )
+            ],
+        },
     )
-
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
-    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
-    monkeypatch.setenv("GITHUB_REPOSITORY", "owner/repo")
-    monkeypatch.setenv("GITHUB_RUN_ID", "556")
+    fake_gh.responses["/pulls/97/comments"] = [codex_finding()]
+    notify_calls, fake_notify = _record_notify()
+    calls, collect = script_metrics([metrics(**FINDINGS, review_complete=True)])
+    _set_gh_env(monkeypatch, "556")
 
     rc = run_main(
-        [
-            "resume",
-            "--repo",
-            "owner/repo",
-            "--run-id",
-            "556",
-            "--pat-available",
-            "false",
-            "--retry-wait-seconds",
-            "60",
-            "--poll-seconds",
-            "30",
-            "--github-output",
-            str(out),
-            "--step-summary",
-            str(summary),
-        ],
+        _resume_argv(
+            tmp_path,
+            run_id="556",
+            pat_available="false",
+            extra=("--retry-wait-seconds", "60", "--poll-seconds", "30"),
+        ),
         fake_gh,
         collect_metrics=collect,
         notify_stop=fake_notify,
@@ -330,68 +286,10 @@ def test_cmd_resume_processes_only_newest_and_supersedes_older(
     assert len(calls) == 1
     assert len(notify_calls) == 1
     assert notify_calls[0]["pr_number"] == 97
-    text = summary.read_text(encoding="utf-8")
-    assert "- superseded(skip): #96" in text
-    outputs = read_github_output(out)
-    assert outputs["merged_count"] == "0"
-
-
-PENDING = {"merge_ok": False, "finding_count": 0, "stop_reason": "no_response"}
-FINDINGS = {"merge_ok": False, "finding_count": 1, "stop_reason": "findings"}
-MERGE_OK = {"merge_ok": True, "finding_count": 0, "stop_reason": "none"}
-
-
-def _args(tmp_path: Path, *, pat_available: str, pat_login: str = "") -> Namespace:
-    return Namespace(
-        repo="owner/repo",
-        run_id="555",
-        max_candidates="3",
-        retry_wait_seconds="60",
-        poll_seconds="30",
-        pat_available=pat_available,
-        pat_login=pat_login,
-        github_output=tmp_path / "output.txt",
-        step_summary=tmp_path / "summary.md",
+    assert "- superseded(skip): #96" in (tmp_path / "summary.md").read_text(
+        encoding="utf-8"
     )
-
-
-def _prepare_client(fake_gh) -> None:
-    stop = stop_marker("codex_no_response", "99", HEAD_SHA)
-    fake_gh.responses["/pulls?state=open"] = [
-        {
-            "number": 97,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "base": {"ref": "main"},
-            "head": {
-                "ref": "data/auto-update-20260531",
-                "sha": HEAD_SHA,
-                "repo": {"full_name": "owner/repo"},
-            },
-            "body": "source_run_id:111",
-        }
-    ]
-    fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 1,
-            "created_at": BASELINE,
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stopped\n\n{stop}",
-        }
-    ]
-    fake_gh.responses[f"/commits/{HEAD_SHA}"] = {
-        "commit": {"committer": {"date": BASELINE}}
-    }
-
-
-def _deps(fake_gh, fake_time, **changes) -> ReviewDeps:
-    deps = replace(
-        ReviewDeps.default(),
-        client=lambda _: fake_gh,
-        clock=fake_time,
-        collect_metrics=lambda **_: PENDING,
-    )
-    return replace(deps, **changes)
+    assert read_github_output(tmp_path / "out.txt")["merged_count"] == "0"
 
 
 def test_cmd_resume_without_pat_leaves_pending(
@@ -420,15 +318,9 @@ def test_cmd_resume_treats_closed_pr_race_as_safe_skip(
     fake_gh, fake_time, tmp_path, read_github_output
 ):
     _prepare_client(fake_gh)
-    calls: list[list[str]] = []
-
-    def run_gh(command):
-        calls.append(command)
-        assert command[1:3] == ["pr", "view"]
-        return json.dumps(
-            {"state": "CLOSED", "headRefOid": HEAD_SHA, "mergeCommit": None}
-        )
-
+    calls, run_gh = script_merge_gh(
+        [pr_view_json("CLOSED", head_sha=HEAD_SHA)], head_sha=HEAD_SHA
+    )
     deps = _deps(
         fake_gh, fake_time, collect_metrics=lambda **_: MERGE_OK, run_gh=run_gh
     )
@@ -441,7 +333,7 @@ def test_cmd_resume_treats_closed_pr_race_as_safe_skip(
         "merged_count": "0",
         "pending_count": "0",
     }
-    assert len(calls) == 1
+    assert [call[1:3] for call in calls] == [["pr", "view"]]
     assert "- merge_skipped(not_open): #97" in (tmp_path / "summary.md").read_text(
         encoding="utf-8"
     )
@@ -451,20 +343,10 @@ def test_cmd_resume_treats_merged_pr_race_as_success_and_notifies(
     fake_gh, fake_time, tmp_path, read_github_output
 ):
     _prepare_client(fake_gh)
-    calls: list[list[str]] = []
-
-    def run_gh(command):
-        calls.append(command)
-        if command[1:3] == ["pr", "view"]:
-            return json.dumps(
-                {
-                    "state": "MERGED",
-                    "headRefOid": HEAD_SHA,
-                    "mergeCommit": {"oid": "merge-sha"},
-                }
-            )
-        return ""
-
+    calls, run_gh = script_merge_gh(
+        [pr_view_json("MERGED", head_sha=HEAD_SHA, merge_sha="merge-sha")],
+        head_sha=HEAD_SHA,
+    )
     deps = _deps(
         fake_gh, fake_time, collect_metrics=lambda **_: MERGE_OK, run_gh=run_gh
     )
@@ -603,14 +485,7 @@ def test_metrics_has_findings(metrics, expected):
 
 def test_handle_resume_findings_posts_marker_and_notifies(fake_gh, fake_time):
     fake_gh.responses["/pulls/97/comments"] = [
-        {
-            "id": 10,
-            "user": {"login": "chatgpt-codex-connector[bot]"},
-            "commit_id": HEAD_SHA,
-            "path": "msData.json",
-            "line": 12,
-            "body": "finding",
-        }
+        codex_finding(HEAD_SHA, id=10, path="msData.json", line=12, body="finding")
     ]
     notify_calls: list[dict] = []
 
@@ -655,22 +530,13 @@ def test_handle_resume_findings_posts_marker_and_notifies(fake_gh, fake_time):
 def test_resume_with_successful_review_still_requires_latest_head_ci(
     fake_gh, fake_time, tmp_path, ci_changes, reason
 ):
-    from auto_review_helpers import successful_ci_runs
-
     _prepare_client(fake_gh)
-    calls = []
-    runs = json.loads(successful_ci_runs(HEAD_SHA)) if ci_changes is not None else []
-    if runs:
-        runs[0].update(ci_changes)
-
-    def run_gh(command):
-        calls.append(command)
-        if command[1:3] == ["pr", "view"]:
-            return json.dumps(
-                {"state": "OPEN", "headRefOid": HEAD_SHA, "mergeCommit": None}
-            )
-        assert command[1] == "api" and "/actions/workflows/ci.yml/runs?" in command[2]
-        return json.dumps(runs)
+    runs = [ci_run(HEAD_SHA, **ci_changes)] if ci_changes is not None else []
+    calls, run_gh = script_merge_gh(
+        [pr_view_json("OPEN", head_sha=HEAD_SHA)],
+        head_sha=HEAD_SHA,
+        ci_payload=json.dumps(runs),
+    )
 
     deps = _deps(
         fake_gh, fake_time, collect_metrics=lambda **_: MERGE_OK, run_gh=run_gh

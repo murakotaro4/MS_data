@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from auto_review_helpers import successful_ci_runs
+from auto_review_helpers import ci_run, successful_ci_runs
 from workflow_contract import ROOT
 
 HEAD = "head-sha"
@@ -98,9 +98,7 @@ elif args[:2] != ["workflow", "run"]:
 
 
 def _latest(**overrides):
-    run = json.loads(successful_ci_runs(HEAD))[0]
-    run.update(overrides)
-    return run
+    return ci_run(HEAD, **overrides)
 
 
 def _assert_stopped(tmp_path, result, calls, reason):

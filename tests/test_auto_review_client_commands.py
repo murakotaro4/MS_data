@@ -3,6 +3,8 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from ms_data.gh import gh_json
 from ms_data.gh.review import auto_review_merge
 from ms_data.gh.review.argtypes import GITHUB_ACTIONS_BOT
@@ -17,18 +19,26 @@ from auto_review_helpers import (
     CODEX_BOT,
     HEAD_SHA,
     PAT_LOGIN,
+    bot_comment,
     codex_review,
+    review_thread_node,
+    review_threads_payload,
 )
 
 
-def test_api_json_builds_get_command(monkeypatch):
-    captured = {}
+def _patch_gh_run(monkeypatch, stdout: str) -> list[list[str]]:
+    captured: list[list[str]] = []
 
     def fake_run(cmd, **kwargs):
-        captured["cmd"] = cmd
-        return SimpleNamespace(stdout='[{"id": 1}]')
+        captured.append(cmd)
+        return SimpleNamespace(stdout=stdout)
 
     monkeypatch.setattr(gh_json.subprocess, "run", fake_run)
+    return captured
+
+
+def test_api_json_builds_get_command(monkeypatch):
+    captured = _patch_gh_run(monkeypatch, '[{"id": 1}]')
     client = GitHubClient("owner/repo")
     result = client.api_json(
         "repos/owner/repo/pulls",
@@ -36,7 +46,7 @@ def test_api_json_builds_get_command(monkeypatch):
         headers=["Accept: application/vnd.github+json"],
     )
 
-    assert captured["cmd"] == [
+    assert captured[0] == [
         "gh",
         "api",
         "repos/owner/repo/pulls",
@@ -48,17 +58,11 @@ def test_api_json_builds_get_command(monkeypatch):
 
 
 def test_api_json_post_with_fields(monkeypatch):
-    captured = {}
-
-    def fake_run(cmd, **kwargs):
-        captured["cmd"] = cmd
-        return SimpleNamespace(stdout='{"id": 5}')
-
-    monkeypatch.setattr(gh_json.subprocess, "run", fake_run)
+    captured = _patch_gh_run(monkeypatch, '{"id": 5}')
     client = GitHubClient("owner/repo")
     result = client.post_issue_comment("97", "hello")
 
-    assert captured["cmd"] == [
+    assert captured[0] == [
         "gh",
         "api",
         "repos/owner/repo/issues/97/comments",
@@ -72,66 +76,18 @@ def test_api_json_post_with_fields(monkeypatch):
 
 def test_resolved_review_comment_ids_uses_paged_graphql(monkeypatch):
     captured: list[list[str]] = []
+    pages = [
+        review_threads_payload(
+            [review_thread_node("t1", [11], resolved=True)],
+            has_next=True,
+            cursor="c1",
+        ),
+        review_threads_payload([review_thread_node("t2", [12], resolved=True)]),
+    ]
 
     def fake_run(cmd, **kwargs):
         captured.append(cmd)
-        if len(captured) == 1:
-            payload = {
-                "data": {
-                    "repository": {
-                        "pullRequest": {
-                            "reviewThreads": {
-                                "pageInfo": {
-                                    "hasNextPage": True,
-                                    "endCursor": "c1",
-                                },
-                                "nodes": [
-                                    {
-                                        "id": "t1",
-                                        "isResolved": True,
-                                        "comments": {
-                                            "pageInfo": {
-                                                "hasNextPage": False,
-                                                "endCursor": None,
-                                            },
-                                            "nodes": [{"databaseId": 11}],
-                                        },
-                                    }
-                                ],
-                            }
-                        }
-                    }
-                }
-            }
-        else:
-            payload = {
-                "data": {
-                    "repository": {
-                        "pullRequest": {
-                            "reviewThreads": {
-                                "pageInfo": {
-                                    "hasNextPage": False,
-                                    "endCursor": None,
-                                },
-                                "nodes": [
-                                    {
-                                        "id": "t2",
-                                        "isResolved": True,
-                                        "comments": {
-                                            "pageInfo": {
-                                                "hasNextPage": False,
-                                                "endCursor": None,
-                                            },
-                                            "nodes": [{"databaseId": 12}],
-                                        },
-                                    }
-                                ],
-                            }
-                        }
-                    }
-                }
-            }
-        return SimpleNamespace(stdout=json.dumps(payload))
+        return SimpleNamespace(stdout=json.dumps(pages[len(captured) - 1]))
 
     monkeypatch.setattr(gh_json.subprocess, "run", fake_run)
     client = GitHubClient("owner/repo")
@@ -146,27 +102,18 @@ def test_resolved_review_comment_ids_uses_paged_graphql(monkeypatch):
 
 
 def test_api_json_parses_paginated_stream(monkeypatch):
-    def fake_run(cmd, **kwargs):
-        return SimpleNamespace(stdout='[{"id": 1}]\n[{"id": 2}]')
-
-    monkeypatch.setattr(gh_json.subprocess, "run", fake_run)
+    _patch_gh_run(monkeypatch, '[{"id": 1}]\n[{"id": 2}]')
     client = GitHubClient("owner/repo")
 
     assert client.issue_comments("97") == [{"id": 1}, {"id": 2}]
 
 
 def test_issue_comment_fetches_detail(monkeypatch):
-    captured = {}
-
-    def fake_run(cmd, **kwargs):
-        captured["cmd"] = cmd
-        return SimpleNamespace(stdout='{"id": 42}')
-
-    monkeypatch.setattr(gh_json.subprocess, "run", fake_run)
+    captured = _patch_gh_run(monkeypatch, '{"id": 42}')
     client = GitHubClient("owner/repo")
 
     assert client.issue_comment("42") == {"id": 42}
-    assert captured["cmd"] == ["gh", "api", "repos/owner/repo/issues/comments/42"]
+    assert captured[0] == ["gh", "api", "repos/owner/repo/issues/comments/42"]
 
 
 # ---------------------------------------------------------------------------
@@ -189,55 +136,51 @@ def test_ensure_review_comment_posts_when_missing(fake_gh):
     assert marker in body
 
 
-def test_ensure_review_comment_reuses_existing(fake_gh):
-    marker = review_marker(HEAD_SHA)
+@pytest.mark.parametrize(
+    ("marker", "comment_id", "login", "created_at", "allowed_logins"),
+    [
+        pytest.param(
+            review_marker(HEAD_SHA),
+            42,
+            GITHUB_ACTIONS_BOT,
+            "2026-05-31T09:00:00Z",
+            None,
+            id="bot-review-marker",
+        ),
+        pytest.param(
+            retry_marker(2, HEAD_SHA),
+            77,
+            PAT_LOGIN,
+            "2026-05-31T09:30:00Z",
+            {GITHUB_ACTIONS_BOT, PAT_LOGIN},
+            id="pat-retry-marker",
+        ),
+    ],
+)
+def test_ensure_review_comment_reuses_existing(
+    fake_gh, marker, comment_id, login, created_at, allowed_logins
+):
     fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 42,
-            "created_at": "2026-05-31T09:00:00Z",
-            "user": {"login": "github-actions[bot]"},
-            "body": f"@codex review\n\n{marker}",
-        }
+        bot_comment(
+            f"@codex review\n\n{marker}",
+            comment_id=comment_id,
+            login=login,
+            created_at=created_at,
+        )
     ]
-    fake_gh.responses["/issues/comments/42"] = {
-        "id": 42,
-        "created_at": "2026-05-31T09:00:00Z",
+    fake_gh.responses[f"/issues/comments/{comment_id}"] = {
+        "id": comment_id,
+        "created_at": created_at,
     }
 
-    comment_id, created_at, created_new = ensure_review_comment(
-        client=fake_gh, pr_number="97", marker=marker
+    kwargs = {"allowed_logins": allowed_logins} if allowed_logins is not None else {}
+    got_id, got_created_at, created_new = ensure_review_comment(
+        client=fake_gh, pr_number="97", marker=marker, **kwargs
     )
 
     assert created_new is False
-    assert comment_id == "42"
-    assert created_at == "2026-05-31T09:00:00Z"
-    assert fake_gh.posted_comments == []
-
-
-def test_ensure_review_comment_reuses_pat_login_comment(fake_gh):
-    marker = retry_marker(2, HEAD_SHA)
-    fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 77,
-            "created_at": "2026-05-31T09:30:00Z",
-            "user": {"login": PAT_LOGIN},
-            "body": f"@codex review\n\n{marker}",
-        }
-    ]
-    fake_gh.responses["/issues/comments/77"] = {
-        "id": 77,
-        "created_at": "2026-05-31T09:30:00Z",
-    }
-
-    comment_id, _, created_new = ensure_review_comment(
-        client=fake_gh,
-        pr_number="97",
-        marker=marker,
-        allowed_logins={GITHUB_ACTIONS_BOT, PAT_LOGIN},
-    )
-
-    assert created_new is False
-    assert comment_id == "77"
+    assert got_id == str(comment_id)
+    assert got_created_at == created_at
     assert fake_gh.posted_comments == []
 
 

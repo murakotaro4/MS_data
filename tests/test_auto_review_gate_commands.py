@@ -2,15 +2,15 @@
 
 import json
 
-from ms_data.gh.review.auto_review_markers import stop_marker
-
 from auto_review_helpers import (
     BASELINE,
     CODEX_BOT,
+    HEAD_REF,
     HEAD_SHA,
     codex_finding,
     codex_review,
     run_main,
+    stop_comment,
 )
 
 
@@ -62,10 +62,8 @@ def test_cmd_check_gate_findings_stop(fake_gh, read_github_output, tmp_path):
 def test_cmd_check_gate_resolved_findings_do_not_block(
     fake_gh, read_github_output, tmp_path
 ):
-    finding = codex_finding()
-    finding["id"] = 3820325517
     fake_gh.responses["/pulls/97/reviews"] = [codex_review()]
-    fake_gh.responses["/pulls/97/comments"] = [finding]
+    fake_gh.responses["/pulls/97/comments"] = [codex_finding(id=3820325517)]
     fake_gh.resolved_comment_ids = {"3820325517"}
     out = tmp_path / "out.txt"
 
@@ -136,14 +134,14 @@ def test_cmd_record_stop_disconnected_message(fake_gh, tmp_path):
 
 
 def test_cmd_record_stop_findings_idempotent(fake_gh, tmp_path):
-    marker = stop_marker("codex_findings", "111", HEAD_SHA)
     fake_gh.responses["/issues/97/comments"] = [
-        {
-            "id": 42,
-            "created_at": "2026-05-31T09:00:00Z",
-            "user": {"login": "github-actions[bot]"},
-            "body": f"stop\n\n{marker}",
-        }
+        stop_comment(
+            "codex_findings",
+            HEAD_SHA,
+            run_id="111",
+            comment_id=42,
+            created_at="2026-05-31T09:00:00Z",
+        )
     ]
     summary = tmp_path / "summary.md"
 
@@ -164,20 +162,12 @@ def test_cmd_export_findings_writes_json_and_path_only_outputs(
 ):
     fake_gh.responses["/pulls/97/comments"] = [
         codex_finding(),
-        {
-            "user": {"login": CODEX_BOT},
-            "commit_id": "other",
-            "path": "skip.py",
-            "line": 1,
-            "body": "old commit",
-        },
-        {
-            "user": {"login": "someone"},
-            "commit_id": HEAD_SHA,
-            "path": "other.py",
-            "line": 2,
-            "body": "not codex",
-        },
+        codex_finding(
+            "other", login=CODEX_BOT, path="skip.py", line=1, body="old commit"
+        ),
+        codex_finding(
+            HEAD_SHA, login="someone", path="other.py", line=2, body="not codex"
+        ),
     ]
     findings_path = tmp_path / "findings.json"
     out = tmp_path / "out.txt"
@@ -228,7 +218,7 @@ def test_cmd_write_report_writes_json_and_summary(tmp_path):
             "--pr-number",
             "97",
             "--head-ref",
-            "data/auto-update-20260531",
+            HEAD_REF,
             "--head-sha",
             HEAD_SHA,
             "--responded",
