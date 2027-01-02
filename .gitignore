@@ -22,3 +22,6 @@ derived/
 
 # Serena
 .serena/
+
+# 通知メールのプレビュー画像（ローカル再生成）
+docs/notification_examples/*.png
