@@ -15,7 +15,6 @@ from ms_data.gh.auto_review_markers import (
     stop_marker,
 )
 from ms_data.gh.auto_review_pr import (
-    fetch_resolved_review_comment_ids,
     jst_report_date,
     later_iso8601,
     latest_force_push_created_at,
@@ -25,6 +24,7 @@ from ms_data.gh.auto_review_pr import (
 from ms_data.gh.auto_review_resume import _merge_and_notify
 from ms_data.gh.auto_review_wait import build_auto_review_report
 from ms_data.gh.pr_payload import source_run_id_from_body
+from ms_data.gh.review_threads import fetch_resolved_review_comment_ids
 
 
 def test_jst_report_date_uses_workflow_run_created_at():

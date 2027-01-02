@@ -11,7 +11,7 @@ from ms_data.notify.subjects import (
     STATUS_UNCHANGED,
     format_subject,
 )
-from ms_data.reporting.update_mail_audit import MailCard, build_audit_cards
+from ms_data.reporting.update_mail_audit_cards import MailCard, build_audit_cards
 from ms_data.reporting.update_mail_fetch import (
     build_fetch_attention,
     build_technical_lines,

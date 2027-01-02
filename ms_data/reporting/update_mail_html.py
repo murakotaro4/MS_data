@@ -9,7 +9,7 @@ from pathlib import Path
 from string import Template
 from urllib.parse import urlsplit
 
-from ms_data.reporting.update_mail_audit import MailCard
+from ms_data.reporting.update_mail_audit_cards import MailCard
 from ms_data.reporting.update_mail_fetch import format_mail_line
 from ms_data.reporting.update_mail_markdown import (
     ENHANCEMENT_HEADERS,
