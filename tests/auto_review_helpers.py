@@ -7,8 +7,8 @@ sys.path に載せる前提。conftest の fake_gh / fake_time fixture と併用
 import json
 from dataclasses import replace
 
-from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_review_merge import main
+from ms_data.gh.review.argtypes import ReviewDeps
+from ms_data.gh.review.auto_review_merge import main
 
 CODEX_BOT = "chatgpt-codex-connector[bot]"
 HEAD_SHA = "abc123"

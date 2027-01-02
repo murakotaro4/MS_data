@@ -2,8 +2,8 @@
 
 import pytest
 
-from ms_data.gh import auto_review_merge
-from ms_data.gh.auto_review_markers import retry_marker, review_marker
+from ms_data.gh.review import auto_review_merge
+from ms_data.gh.review.auto_review_markers import retry_marker, review_marker
 
 from auto_review_helpers import (
     BASELINE,

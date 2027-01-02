@@ -67,4 +67,4 @@ jobs:
           if [[ "${AUTO_MODE}" == "true" ]]; then
             args+=(--auto)
           fi
-          uv run python -m ms_data.gh.daily_improve_merge "${args[@]}"
+          uv run python -m ms_data.gh.review.daily_improve_merge "${args[@]}"

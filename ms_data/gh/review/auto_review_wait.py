@@ -7,7 +7,8 @@ import json
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 
-from ms_data.gh.argtypes import (
+from ms_data.gh.outputs import append_step_summary, write_github_output
+from ms_data.gh.review.argtypes import (
     GITHUB_ACTIONS_BOT,
     ReviewDeps,
     _allowed_trigger_logins,
@@ -15,17 +16,19 @@ from ms_data.gh.argtypes import (
     _int_or_none,
     _positive_int,
 )
-from ms_data.gh.auto_review_markers import (
+from ms_data.gh.review.auto_review_markers import (
     find_latest_bot_comment,
     retry_marker,
     review_marker,
     stop_marker,
 )
-from ms_data.gh.auto_review_pr import extract_codex_findings, format_github_datetime
-from ms_data.gh.outputs import append_step_summary, write_github_output
+from ms_data.gh.review.auto_review_pr import (
+    extract_codex_findings,
+    format_github_datetime,
+)
 
 if TYPE_CHECKING:
-    from ms_data.gh.auto_review_merge import GitHubClient
+    from ms_data.gh.review.auto_review_merge import GitHubClient
 
 
 def _non_negative_int(value: str, default: int) -> int:

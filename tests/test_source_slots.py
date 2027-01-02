@@ -12,8 +12,8 @@ import pytest
 import ms_data.tasks as tasks
 from ms_data.audit import audit_official_overrides, source_slots
 from ms_data.core import task_runner
+from ms_data.notify import build_update_mail_body
 from ms_data.pipeline import official_overrides, update_fast, update_msdata
-from ms_data.reporting import build_update_mail_body
 from ms_data.validation import validate_official_overrides_schema
 from ms_data.validation.validate_generated_reports import validate_reports
 from ms_data.validation.validate_msdata import find_semantic_errors, validate_schema

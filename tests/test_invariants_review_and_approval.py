@@ -7,13 +7,13 @@ from datetime import date, timedelta
 from hypothesis import given
 from hypothesis import strategies as st
 
-from ms_data.gh.argtypes import GITHUB_ACTIONS_BOT
-from ms_data.gh.auto_ci_approval import (
+from ms_data.gh.review.argtypes import GITHUB_ACTIONS_BOT
+from ms_data.gh.review.auto_ci_approval import (
     EXTRA_DATA_FILES,
     _data_files_only,
     _trusted_pull,
 )
-from ms_data.gh.auto_review_gate import (
+from ms_data.gh.review.auto_review_gate import (
     CODEX_LOGINS,
     DISCONNECT_PREFIX,
     NO_ISSUES_PREFIX,

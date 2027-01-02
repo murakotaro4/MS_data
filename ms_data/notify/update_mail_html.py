@@ -9,14 +9,14 @@ from pathlib import Path
 from string import Template
 from urllib.parse import urlsplit
 
-from ms_data.reporting.update_mail_audit_cards import MailCard
-from ms_data.reporting.update_mail_fetch import format_mail_line
-from ms_data.reporting.update_mail_markdown import (
+from ms_data.notify.update_mail_audit_cards import MailCard
+from ms_data.notify.update_mail_fetch import format_mail_line
+from ms_data.notify.update_mail_markdown import (
     ENHANCEMENT_HEADERS,
     _cells,
     _plain,
 )
-from ms_data.reporting.update_mail_model import (
+from ms_data.notify.update_mail_model import (
     DETAIL_LABELS,
     MailView,
     build_mail_view,
@@ -169,7 +169,7 @@ def _audit_cards(
     cards: list[MailCard], *, warning: bool = False, dense: bool = False
 ) -> str:
     if dense:
-        from ms_data.reporting.update_mail_display import group_card_actions
+        from ms_data.notify.update_mail_display import group_card_actions
 
         cards = group_card_actions(cards)
     parts: list[str] = []
@@ -218,7 +218,7 @@ def _link(label: str, url: str) -> str:
 
 def prepare_update_mail(body: str) -> tuple[MailView, str]:
     """完全な監査を判定してから、両形式に使うサイズ内の表示を選ぶ。"""
-    from ms_data.reporting.update_mail_display import fit_mail_view
+    from ms_data.notify.update_mail_display import fit_mail_view
 
     return fit_mail_view(build_mail_view(body), _render_view)
 
@@ -319,7 +319,7 @@ def _inline_styles(html: str) -> str:
     """HTMLメールの基本表示をstyle属性に持たせ、headのCSSなしでも読み取れる。"""
     from bs4 import BeautifulSoup
 
-    from ms_data.reporting.update_mail_display import MAX_HTML_BYTES
+    from ms_data.notify.update_mail_display import MAX_HTML_BYTES
 
     # 値はエスケープ済みで、表やカードの固定タグは整形後にも残る。
     # それだけで上限を超える候補は解析せず、fit_mail_view に戻す。

@@ -6,12 +6,12 @@ from collections.abc import Callable
 from dataclasses import replace
 from urllib.parse import urlsplit
 
-from ms_data.reporting.update_mail_audit_cards import (
+from ms_data.notify.update_mail_audit_cards import (
     STATUS_ACTIONS,
     STATUS_LABELS,
     MailCard,
 )
-from ms_data.reporting.update_mail_model import DETAIL_LABELS, MailView
+from ms_data.notify.update_mail_model import DETAIL_LABELS, MailView
 
 MAX_HTML_BYTES = 80 * 1024
 MAX_LINK_BYTES = 2048

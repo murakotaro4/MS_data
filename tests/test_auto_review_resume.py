@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from ms_data.gh import auto_review_resume
-from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_review_markers import recovered_marker, stop_marker
-from ms_data.gh.auto_review_merge import main
+from ms_data.gh.review import auto_review_resume
+from ms_data.gh.review.argtypes import ReviewDeps
+from ms_data.gh.review.auto_review_markers import recovered_marker, stop_marker
+from ms_data.gh.review.auto_review_merge import main
 
 from auto_review_helpers import (
     BASELINE,

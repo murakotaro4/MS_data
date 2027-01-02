@@ -8,11 +8,14 @@ feca593）で繰り返し求められた以下の条件を全ワークフロー�
 3. `setup-uv-env` を使わずに実行するジョブ（notify_failure / cleanup_auto_update_prs
    等）が呼び出す `python -m ms_data.*` モジュールは、関数内の遅延 import を含む
    推移的依存のすべてが標準ライブラリのみで完結すること（ワークフローから対象を動的抽出）。
+4. 全ワークフローの `python -m ms_data.*` 呼び出しが `importlib.util.find_spec`
+   で解決できること。
 """
 
 from __future__ import annotations
 
 import ast
+import importlib.util
 import re
 import subprocess
 import sys
@@ -284,6 +287,28 @@ def test_workflows_and_actions_preserve_secret_hygiene() -> None:
     assert offenders == [], "\n".join(offenders)
 
 
+def test_all_workflow_python_modules_resolve_with_find_spec() -> None:
+    """全ワークフローの `python -m ms_data.*` が実在するモジュールであることを確認する。"""
+    discovered: list[tuple[str, str, str]] = []
+    for path in _all_workflow_files():
+        for job in parse_workflow_jobs(path.read_text(encoding="utf-8")):
+            for module in job.python_modules:
+                discovered.append((path.name, job.name, module))
+
+    assert discovered, "no `python -m ms_data.*` invocations found in workflows"
+    missing: list[str] = []
+    for workflow_name, job_name, module in discovered:
+        try:
+            spec = importlib.util.find_spec(module)
+        except ModuleNotFoundError:
+            spec = None
+        if spec is None:
+            missing.append(f"{workflow_name} (job `{job_name}`): `{module}`")
+    assert (
+        missing == []
+    ), "ワークフローから参照されたモジュールが見つかりません:\n" + "\n".join(missing)
+
+
 def test_non_uv_workflow_python_entrypoints_are_stdlib_only() -> None:
     """setup-uv-env 未使用ジョブから呼ばれる ms_data モジュールを動的抽出し検証する。"""
     discovered: list[tuple[str, str, str]] = []
@@ -359,7 +384,7 @@ def test_stdlib_closure_checker_detects_transitive_lazy_third_party_import() -> 
         "ms_data.gh.notify_failure",
         source_overrides={
             "ms_data.notify.notice_html": (
-                "from ms_data.reporting.update_mail_html import _inline_styles\n"
+                "from ms_data.notify.update_mail_html import _inline_styles\n"
             )
         },
     )

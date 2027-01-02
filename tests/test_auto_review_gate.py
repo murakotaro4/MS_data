@@ -1,6 +1,6 @@
 import pytest
 
-from ms_data.gh.auto_review_gate import NO_ISSUES_PREFIX, evaluate
+from ms_data.gh.review.auto_review_gate import NO_ISSUES_PREFIX, evaluate
 
 from auto_review_helpers import CODEX_BOT, codex_summary_body
 

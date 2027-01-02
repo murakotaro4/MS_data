@@ -1,6 +1,6 @@
 """resolve-target-pr / establish-baseline サブコマンドと baseline 依存 metrics のテスト。"""
 
-from ms_data.gh.auto_review_merge import (
+from ms_data.gh.review.auto_review_merge import (
     collect_review_metrics,
 )
 

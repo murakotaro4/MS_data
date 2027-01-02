@@ -610,7 +610,7 @@ def test_operation_notices_render_with_standard_library_only():
 
         sys.meta_path.insert(0, BlockThirdParty())
         from ms_data.gh.notify_failure import build_failure_notice
-        from ms_data.gh.notify_review_stop import build_notice
+        from ms_data.notify.review_stop import build_notice
         from ms_data.notify.notice_html import render_notice_html
 
         failure = render_notice_html(build_failure_notice(

@@ -4,14 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ms_data.reporting.update_mail_audit_parse import (
+from ms_data.notify.update_mail_audit_parse import (
     SOURCE_COUNT_ACTIONS,
     SOURCE_EVIDENCE_HEADING,
     SOURCE_HOLD_HEADING,
     SOURCE_OK,
     parse_audit_sections,
 )
-from ms_data.reporting.update_mail_markdown import _count
+from ms_data.notify.update_mail_markdown import _count
 
 
 @dataclass

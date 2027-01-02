@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 
 from ms_data.gh import (
-    auto_review_resume,
     cleanup_auto_update_prs,
     post_merge_assets,
     pr_payload,
 )
+from ms_data.gh.review import auto_review_resume
 
 REST_PULL = {
     "number": 1,
@@ -154,7 +154,7 @@ def test_auto_review_merge_workflow_integrates_resume_job():
     assert "workflow_dispatch:" in text
     assert "github.event_name == 'workflow_run'" in text
     assert "github.event_name == 'schedule'" in text
-    assert "ms_data.gh.auto_review_merge resume" in text
+    assert "ms_data.gh.review.auto_review_merge resume" in text
     workflows_dir = Path(__file__).resolve().parents[1] / ".github/workflows"
     assert not (workflows_dir / "resume_auto_review.yml").exists()
     assert not (workflows_dir / "approve_data_ci.yml").exists()

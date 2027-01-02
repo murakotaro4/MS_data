@@ -8,8 +8,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from ms_data.gh import daily_improve_merge
-from ms_data.gh.argtypes import ReviewDeps
+from ms_data.gh.review import daily_improve_merge
+from ms_data.gh.review.argtypes import ReviewDeps
 
 from auto_review_helpers import metrics, successful_ci_runs
 from workflow_contract import assert_absent, assert_contains, step_block, workflow_text
@@ -284,7 +284,7 @@ def test_workflow_dispatch_uses_main_and_same_pr_for_concurrency_and_merge() -> 
             "GH_TOKEN: ${{ github.token }}",
             f"PR_NUMBER: {pr}",
             "AUTO_MODE: ${{ github.event_name != 'workflow_dispatch' }}",
-            "uv run python -m ms_data.gh.daily_improve_merge",
+            "uv run python -m ms_data.gh.review.daily_improve_merge",
             '--pr-number "${PR_NUMBER}"',
         ],
     )

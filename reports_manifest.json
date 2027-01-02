@@ -167,7 +167,7 @@
         "reports/auto_review_*.json"
       ],
       "producer": [
-        "ms_data.gh.auto_review_merge",
+        "ms_data.gh.review.auto_review_merge",
         ".github/workflows/auto_review_merge.yml"
       ],
       "consumers": [

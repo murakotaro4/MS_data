@@ -2,7 +2,7 @@
 
 import json
 
-from ms_data.gh.auto_review_markers import stop_marker
+from ms_data.gh.review.auto_review_markers import stop_marker
 
 from auto_review_helpers import (
     BASELINE,

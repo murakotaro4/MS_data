@@ -2,7 +2,7 @@
 
 import pytest
 
-from ms_data.gh import review_threads as mod
+from ms_data.gh.review import review_threads as mod
 
 
 def test_payload_helpers_tolerate_non_dict_values():

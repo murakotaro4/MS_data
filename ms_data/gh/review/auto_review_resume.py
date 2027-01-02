@@ -10,29 +10,29 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ms_data.gh import pr_payload
-from ms_data.gh.argtypes import (
+from ms_data.gh.outputs import append_step_summary, write_github_output
+from ms_data.gh.review.argtypes import (
     GITHUB_ACTIONS_BOT,
     ReviewDeps,
     _allowed_trigger_logins,
     _bool_text,
     _positive_int,
 )
-from ms_data.gh.auto_review_markers import (
+from ms_data.gh.review.auto_review_markers import (
     find_latest_bot_comment,
     recovered_marker,
     resume_marker,
     stop_marker,
 )
-from ms_data.gh.auto_review_pr import (
+from ms_data.gh.review.auto_review_pr import (
     extract_codex_findings,
     resolve_review_since,
     select_resume_candidates,
 )
-from ms_data.gh.outputs import append_step_summary, write_github_output
-from ms_data.gh.pr_merge import merge_pull_request
+from ms_data.gh.review.pr_merge import merge_pull_request
 
 if TYPE_CHECKING:
-    from ms_data.gh.auto_review_merge import GitHubClient
+    from ms_data.gh.review.auto_review_merge import GitHubClient
 
 
 def post_recovered_comment(
@@ -71,7 +71,7 @@ def _merge_and_notify(
 ) -> str:
     """共通 merge 契約で resume マージと通知を実行する。"""
     # auto_review_merge が本モジュールの cmd_resume を import するため遅延 import する。
-    from ms_data.gh.auto_review_merge import dispatch_post_merge_notify
+    from ms_data.gh.review.auto_review_merge import dispatch_post_merge_notify
 
     result = merge_pull_request(
         repo=client.repo,

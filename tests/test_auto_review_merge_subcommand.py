@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from ms_data.gh import auto_review_merge
-from ms_data.gh.argtypes import ReviewDeps
-from ms_data.gh.auto_review_merge import build_parser, cmd_merge, main
-from ms_data.gh.pr_merge import MergeResult, _latest_head_ci_skip_reason
+from ms_data.gh.review import auto_review_merge
+from ms_data.gh.review.argtypes import ReviewDeps
+from ms_data.gh.review.auto_review_merge import build_parser, cmd_merge, main
+from ms_data.gh.review.pr_merge import MergeResult, _latest_head_ci_skip_reason
 
 from auto_review_helpers import successful_ci_runs
 from workflow_contract import assert_contains, step_block, workflow_text
@@ -343,7 +343,7 @@ def test_dispatch_notify_boolean_parser():
 def test_auto_review_merge_workflow_uses_merge_subcommand_once():
     workflow = workflow_text("auto_review_merge.yml")
 
-    assert workflow.count("ms_data.gh.auto_review_merge merge") == 1
+    assert workflow.count("ms_data.gh.review.auto_review_merge merge") == 1
     assert_contains(
         workflow,
         [

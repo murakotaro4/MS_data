@@ -4,10 +4,9 @@ from unittest.mock import MagicMock
 import pytest
 
 from ms_data.gh.notify_failure import notify_failure
-from ms_data.notify import send_gmail
+from ms_data.notify import build_update_mail_body, send_gmail
 from ms_data.notify.subjects import MAX_DETAIL_CHARS, format_subject
-from ms_data.reporting import build_update_mail_body
-from ms_data.reporting.update_mail_model import build_mail_view, mail_subject
+from ms_data.notify.update_mail_model import build_mail_view, mail_subject
 
 from workflow_contract import step_block, workflow_text
 
