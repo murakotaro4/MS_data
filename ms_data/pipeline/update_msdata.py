@@ -43,6 +43,10 @@ from ms_data.pipeline.official_overrides import (
 from ms_data.pipeline.official_overrides import (
     apply_official_overrides as apply_official_overrides,
 )
+from ms_data.scraping.deployment import (
+    infer_deployment_from_turn,
+    normalize_turn_side,
+)
 from ms_data.scraping.fetch_state import load_detail_fetch_state
 
 CANONICAL_ORDER = (
@@ -187,61 +191,21 @@ def _drop_null_int_values(rec: dict[str, Any]) -> None:
             rec.pop(k, None)
 
 
-def _infer_deployment(rec: dict[str, Any]) -> None:
-    """出撃可否が両方未設定の場合、旋回値がどちら側にあるかで推定する。
-
-    scraping 側（detail_page.apply_deployment_fallbacks）にも同種の推定が
-    あるが、パイプライン二段の防御的重複として意図的に残している
-    （スクレイプを経ない手動投入レコードもここで補完される）。
-    """
-    if "出撃_地上可" in rec or "出撃_宇宙可" in rec:
-        return
-    has_g = "旋回_地上_通常時" in rec
-    has_s = "旋回_宇宙_通常時" in rec
-    if has_g and has_s:
-        rec["出撃_地上可"] = True
-        rec["出撃_宇宙可"] = True
-    elif has_g and not has_s:
-        rec["出撃_地上可"] = True
-        rec["出撃_宇宙可"] = False
-    elif has_s and not has_g:
-        rec["出撃_地上可"] = False
-        rec["出撃_宇宙可"] = True
-
-
-def _fix_turn_side(rec: dict[str, Any]) -> None:
-    """宇宙専用/地上専用機で誤った側に入った旋回値を正しいキーへ寄せる。
-
-    scraping 側（detail_page.normalize_turn_values）と同種の補正の
-    防御的重複（_infer_deployment と同じ理由）。
-    """
-    g = rec.get("出撃_地上可")
-    s = rec.get("出撃_宇宙可")
-    if g is False and s is True:
-        if "旋回_宇宙_通常時" not in rec and "旋回_地上_通常時" in rec:
-            rec["旋回_宇宙_通常時"] = rec.pop("旋回_地上_通常時")
-        if "旋回_宇宙_変形時" not in rec and "旋回_地上_変形時" in rec:
-            rec["旋回_宇宙_変形時"] = rec.pop("旋回_地上_変形時")
-    if g is True and s is False:
-        if "旋回_地上_通常時" not in rec and "旋回_宇宙_通常時" in rec:
-            rec["旋回_地上_通常時"] = rec.pop("旋回_宇宙_通常時")
-        if "旋回_地上_変形時" not in rec and "旋回_宇宙_変形時" in rec:
-            rec["旋回_地上_変形時"] = rec.pop("旋回_宇宙_変形時")
-
-
 def normalize_record(rec: dict[str, Any]) -> dict[str, Any]:
     """取得レコード1件を msData の正規形に整える。
 
     処理順序に依存関係があるため変更しないこと:
     MS名正規化 → 別名キー適用 → None 数値の削除 → 出撃可否の推定 →
     旋回キーの補正（出撃可否確定後でないと判定できない）。
+    出撃可否の推定と旋回キーの補正は取得時（detail_page）にも適用されるが、
+    スクレイプを経ない手動投入レコードも補完するため正規化時にも呼ぶ。
     """
     _normalize_name_and_url(rec)
     # 別名キーを正規キーへ移し替え（既存が無い場合のみ）
     rec = apply_key_aliases(rec)
     _drop_null_int_values(rec)
-    _infer_deployment(rec)
-    _fix_turn_side(rec)
+    infer_deployment_from_turn(rec)
+    normalize_turn_side(rec)
     return rec
 
 

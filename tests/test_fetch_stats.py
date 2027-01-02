@@ -10,6 +10,7 @@ import ms_data.net.cache_http as cache_http
 import ms_data.scraping.scrape_msdata as sm
 from ms_data.net.cache_http import CacheConfig, CacheHTTP
 from ms_data.scraping.fetch_state import write_fetch_stats
+from ms_data.scraping.semantic_hash import semantic_sha256
 
 HTML = (
     "<html><title>T</title><table><tr><th></th><th>LV1</th></tr>"
@@ -25,7 +26,11 @@ def test_stats_counts_200_and_cache_hit(tmp_path: Path):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status_code=200, text=HTML)
 
-    cache = CacheHTTP(_client(handler), CacheConfig(root=tmp_path, ttl_seconds=3600))
+    cache = CacheHTTP(
+        _client(handler),
+        CacheConfig(root=tmp_path, ttl_seconds=3600),
+        semantic_hash=semantic_sha256,
+    )
 
     cache.get("https://example.test/page")
     assert cache.stats["network_requests"] == 1
@@ -48,7 +53,11 @@ def test_stats_counts_304(tmp_path: Path):
             return httpx.Response(status_code=200, headers={"ETag": "A"}, text=HTML)
         return httpx.Response(status_code=304)
 
-    cache = CacheHTTP(_client(handler), CacheConfig(root=tmp_path, ttl_seconds=0))
+    cache = CacheHTTP(
+        _client(handler),
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=semantic_sha256,
+    )
     cache.get("https://example.test/page")
     cache.get("https://example.test/page")
     assert cache.stats["network_requests"] == 2
@@ -62,7 +71,11 @@ def test_stats_counts_failures(tmp_path: Path):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status_code=500, text="error")
 
-    cache = CacheHTTP(_client(handler), CacheConfig(root=tmp_path, ttl_seconds=0))
+    cache = CacheHTTP(
+        _client(handler),
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=semantic_sha256,
+    )
     with pytest.raises(httpx.HTTPStatusError):
         cache.get("https://example.test/page")
     assert cache.stats["failures"] == 1
@@ -79,6 +92,7 @@ def test_rate_limit_waits_only_for_network_requests(monkeypatch, tmp_path: Path)
     cache = CacheHTTP(
         _client(handler),
         CacheConfig(root=tmp_path, ttl_seconds=3600, min_interval_seconds=0.5),
+        semantic_hash=semantic_sha256,
     )
 
     cache.get("https://example.test/a")
@@ -91,24 +105,26 @@ def test_rate_limit_waits_only_for_network_requests(monkeypatch, tmp_path: Path)
     assert len(sleeps) == 1  # キャッシュヒットでは待機しない
 
 
-def test_cache_hit_skips_semantic_recompute(monkeypatch, tmp_path: Path):
+def test_cache_hit_skips_semantic_recompute(tmp_path: Path):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status_code=200, text=HTML)
 
-    cache = CacheHTTP(_client(handler), CacheConfig(root=tmp_path, ttl_seconds=3600))
-    _text, meta1 = cache.get("https://example.test/page")
-
     calls = {"n": 0}
-    original = cache_http._semantic_sha256
 
     def counting(html: str) -> str:
         calls["n"] += 1
-        return original(html)
+        return semantic_sha256(html)
 
-    monkeypatch.setattr(cache_http, "_semantic_sha256", counting)
+    cache = CacheHTTP(
+        _client(handler),
+        CacheConfig(root=tmp_path, ttl_seconds=3600),
+        semantic_hash=counting,
+    )
+    _text, meta1 = cache.get("https://example.test/page")
+    assert calls["n"] == 1
 
     _text2, meta2 = cache.get("https://example.test/page")
-    assert calls["n"] == 0  # 内容が同一ならセマンティック再計算しない
+    assert calls["n"] == 1  # 内容が同一ならセマンティック再計算しない
     assert meta2["semantic_sha256"] == meta1["semantic_sha256"]
     assert meta2["semantic_changed"] is False
 
@@ -252,7 +268,11 @@ def test_304_without_cached_html_raises_and_counts_failure(tmp_path: Path):
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(status_code=304)
 
-    cache = CacheHTTP(_client(handler), CacheConfig(root=tmp_path, ttl_seconds=0))
+    cache = CacheHTTP(
+        _client(handler),
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=semantic_sha256,
+    )
     with pytest.raises(RuntimeError):
         cache.get("https://example.test/page")
     assert cache.stats["failures"] == 1

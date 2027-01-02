@@ -21,6 +21,7 @@ from ms_data.pipeline.override_review import (
 )
 from ms_data.reporting.build_atwiki_quality_report import build_report
 from ms_data.scraping import scrape_msdata as sm
+from ms_data.scraping.semantic_hash import semantic_sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 URL = "https://example.test/1"
@@ -268,7 +269,11 @@ def test_details_expiry_review_bypasses_ttl_and_semantic_skip(
         )
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    cache = CacheHTTP(client, CacheConfig(root=tmp_path / "html", ttl_seconds=999999))
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path / "html", ttl_seconds=999999),
+        semantic_hash=semantic_sha256,
+    )
     # Seed a fresh cache; a due review must still fetch it again.
     if mode != "http_failure":
         cache.get(URL)
@@ -420,7 +425,11 @@ def test_real_parser_keeps_missing_value_evidence(
     client = httpx.Client(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, text=html))
     )
-    cache = CacheHTTP(client, CacheConfig(root=tmp_path / "html"))
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path / "html"),
+        semantic_hash=semantic_sha256,
+    )
     monkeypatch.setattr(sm, "_build_cache", lambda *args, **kwargs: cache)
     index = [{"name": "テスト", "url": URL}]
     selected_at = sm.datetime.now(sm.timezone.utc).isoformat()

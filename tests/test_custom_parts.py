@@ -205,14 +205,21 @@ def test_main_fetches_via_cache(
 def test_fetch_html_uses_cache_http(monkeypatch: pytest.MonkeyPatch) -> None:
     import ms_data.net.cache_http as cache_http
     import ms_data.net.client as client
+    from ms_data.scraping.semantic_hash import semantic_sha256
 
     seen: dict[str, object] = {}
 
     class FakeCache:
         def __init__(
-            self, _client: object, cfg: object, *, fallback: object = None
+            self,
+            _client: object,
+            cfg: object,
+            *,
+            semantic_hash: object,
+            fallback: object = None,
         ) -> None:
             seen["cfg"] = cfg
+            seen["semantic_hash"] = semantic_hash
             seen["fallback"] = fallback
 
         def get(self, url: str) -> tuple[str, dict]:
@@ -227,6 +234,7 @@ def test_fetch_html_uses_cache_http(monkeypatch: pytest.MonkeyPatch) -> None:
     cfg = seen["cfg"]
     assert seen["url"] == "u"
     assert (cfg.ttl_seconds, cfg.no_network, cfg.force) == (172800, True, True)
+    assert seen["semantic_hash"] is semantic_sha256
     # 認証情報が無ければ代替取得は無効
     assert seen["fallback"] is None
 

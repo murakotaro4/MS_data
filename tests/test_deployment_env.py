@@ -1,7 +1,9 @@
 from bs4 import BeautifulSoup
 
-from ms_data.scraping.detail_page import (
+from ms_data.scraping.deployment import (
     apply_deployment_fallbacks,
+    infer_deployment_from_turn,
+    normalize_turn_side,
     normalize_turn_values,
     parse_deployment,
     parse_env_suitability,
@@ -146,3 +148,22 @@ def test_normalize_turn_values_moves_keys_for_ground_only():
     assert "旋回_宇宙_変形時" not in recs[1]
     assert recs[1]["旋回_地上_通常時"] == 80
     assert recs[1]["旋回_地上_変形時"] == 75
+
+
+def test_record_level_deployment_and_turn_helpers():
+    rec: dict[str, object] = {"旋回_宇宙_通常時": 72}
+    infer_deployment_from_turn(rec)
+    assert rec["出撃_地上可"] is False
+    assert rec["出撃_宇宙可"] is True
+
+    misplaced: dict[str, object] = {
+        "出撃_地上可": False,
+        "出撃_宇宙可": True,
+        "旋回_地上_通常時": 72,
+    }
+    normalize_turn_side(misplaced)
+    assert misplaced == {
+        "出撃_地上可": False,
+        "出撃_宇宙可": True,
+        "旋回_宇宙_通常時": 72,
+    }
