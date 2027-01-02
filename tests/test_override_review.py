@@ -3,7 +3,7 @@
 import argparse
 import json
 from copy import deepcopy
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -299,7 +299,7 @@ def test_details_expiry_review_bypasses_ttl_and_semantic_skip(
 
     monkeypatch.setattr(sm, "parse_details", parse)
     index = [{"name": "テスト", "url": URL}]
-    selected_at = sm.datetime.now(sm.timezone.utc).isoformat()
+    selected_at = datetime.now(timezone.utc).isoformat()
     args = argparse.Namespace(
         input=write_json(tmp_path / "index.json", index),
         out=tmp_path / "details.jsonl",
@@ -386,9 +386,9 @@ def test_old_paired_selection_and_state_are_not_current_evidence():
 
 
 def test_due_review_preserves_recent_page_optimization():
-    from ms_data.tasks import _can_use_changed_only
+    from ms_data.scraping.change_detection import can_use_changed_only
 
-    assert _can_use_changed_only(
+    assert can_use_changed_only(
         [
             {"change_reasons": ["recent_update"]},
             {"change_reasons": ["official_override_due"]},
@@ -432,7 +432,7 @@ def test_real_parser_keeps_missing_value_evidence(
     )
     monkeypatch.setattr(sm, "_build_cache", lambda *args, **kwargs: cache)
     index = [{"name": "テスト", "url": URL}]
-    selected_at = sm.datetime.now(sm.timezone.utc).isoformat()
+    selected_at = datetime.now(timezone.utc).isoformat()
     args = argparse.Namespace(
         input=write_json(tmp_path / "index.json", index),
         out=tmp_path / "details.jsonl",

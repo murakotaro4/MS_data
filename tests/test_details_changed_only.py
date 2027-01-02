@@ -6,6 +6,8 @@ import httpx
 import pytest
 
 import ms_data.scraping.scrape_msdata as sm
+from ms_data.core import paths
+from ms_data.net.cache_http import CacheHTTP
 
 from helpers import write_json
 
@@ -167,7 +169,7 @@ def _run_details(
     if changed_only:
         args.append("--changed-only")
     assert sm.main(args) == 0
-    state = json.loads(sm.paths.DETAIL_FETCH_STATE_JSON.read_text(encoding="utf-8"))
+    state = json.loads(paths.DETAIL_FETCH_STATE_JSON.read_text(encoding="utf-8"))
     return state["items"]
 
 
@@ -178,9 +180,7 @@ def test_repeated_parse_failure_by_url_and_run(
     url = "https://example.test/ms/1"
     other = "https://example.test/ms/2"
     monkeypatch.setattr(sm, "get_client", object)
-    monkeypatch.setattr(
-        sm.CacheHTTP, "get", Mock(return_value=("", {"http_status": 200}))
-    )
+    monkeypatch.setattr(CacheHTTP, "get", Mock(return_value=("", {"http_status": 200})))
     parse = Mock(return_value={})
     monkeypatch.setattr(sm, "parse_details", parse)
 
@@ -211,12 +211,12 @@ def test_repeated_parse_failure_resets(
     monkeypatch.chdir(tmp_path)
     url = "https://example.test/ms/1"
     previous = {"ok": True, "parse_status": "failed", "repeated_parse_failure": True}
-    write_json(sm.paths.DETAIL_FETCH_STATE_JSON, {"items": {url: previous}})
+    write_json(paths.DETAIL_FETCH_STATE_JSON, {"items": {url: previous}})
     monkeypatch.setattr(sm, "get_client", object)
     fetch = Mock(return_value=("", {"http_status": 200}))
     if outcome == "fetch_failed":
         fetch.side_effect = TimeoutError()
-    monkeypatch.setattr(sm.CacheHTTP, "get", fetch)
+    monkeypatch.setattr(CacheHTTP, "get", fetch)
     parse = Mock(return_value={1: {"MS名": "テスト機_LV1"}})
     monkeypatch.setattr(sm, "parse_details", parse)
 

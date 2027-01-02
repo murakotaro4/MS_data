@@ -17,13 +17,18 @@ from ms_data.audit import (
 )
 from ms_data.core import paths
 from ms_data.net.cache_http import CacheConfig
-from ms_data.pipeline import generate_provenance, update_msdata, update_weapons
+from ms_data.pipeline import (
+    generate_provenance,
+    update_fast,
+    update_msdata,
+    update_weapons,
+)
 from ms_data.reporting import (
     build_atwiki_quality_report,
     build_source_excerpt,
     prune_reports,
 )
-from ms_data.scraping import custom_parts, scrape_msdata
+from ms_data.scraping import cli_parser, custom_parts, scrape_msdata
 from ms_data.scraping import defaults as scrape_defaults
 from ms_data.validation import (
     validate_custom_parts,
@@ -76,7 +81,7 @@ def _as_posix(value: str | Path) -> str:
 def test_scrape_msdata_argparse_path_defaults(
     argv: list[str], expected: dict[str, Path]
 ) -> None:
-    args = scrape_msdata.build_parser().parse_args(argv)
+    args = cli_parser.build_parser().parse_args(argv)
     for attribute, canonical in expected.items():
         assert _as_posix(getattr(args, attribute)) == canonical.as_posix()
 
@@ -291,16 +296,19 @@ def test_tasks_msdata_before_uses_paths_constant() -> None:
 def test_scrape_msdata_rate_and_ttl_defaults_match_shared_defaults(
     argv: list[str],
 ) -> None:
-    args = scrape_msdata.build_parser().parse_args(argv)
+    args = cli_parser.build_parser().parse_args(argv)
     assert args.rate == scrape_defaults.DEFAULT_CLI_RATE == 1.0
     assert args.ttl == scrape_defaults.DEFAULT_TTL
 
 
 def test_index_url_and_ttl_are_single_sourced() -> None:
-    assert tasks.INDEX_URL is scrape_defaults.INDEX_URL
-    assert scrape_msdata.INDEX_URL is scrape_defaults.INDEX_URL
+    assert update_fast.INDEX_URL is scrape_defaults.INDEX_URL
+    assert cli_parser.INDEX_URL is scrape_defaults.INDEX_URL
+    assert scrape_msdata.defaults.INDEX_URL is scrape_defaults.INDEX_URL
     assert tasks.DEFAULT_TTL is scrape_defaults.DEFAULT_TTL
-    assert scrape_msdata.build_parser().parse_args(["index"]).url == tasks.INDEX_URL
+    assert (
+        cli_parser.build_parser().parse_args(["index"]).url is scrape_defaults.INDEX_URL
+    )
 
 
 def test_custom_parts_argparse_defaults_match_ssot() -> None:
@@ -360,7 +368,7 @@ def find_literal_repo_path_defaults(source: str, filename: str) -> list[str]:
                 check(node.args[2])
             elif (
                 isinstance(node.func, ast.Name)
-                and node.func.id in {"_env", "_env_str", "env_str"}
+                and node.func.id in {"env", "_env", "_env_str", "env_str"}
                 and len(node.args) >= 2
             ) or (
                 isinstance(node.func, ast.Attribute)
@@ -423,6 +431,7 @@ def test_no_literal_repository_path_defaults_outside_core_paths() -> None:
         ('manifest["naming"].get("reports_root", "reports")', "reports"),
         ('def load(path: str = "msData.json") -> None:\n    pass\n', "msData.json"),
         ('DEFAULT_OUT = "data/custom_parts.json"', "data/custom_parts.json"),
+        ('env("MSDATA", "msData.json")', "msData.json"),
         ('_env("MSDATA", "msData.json")', "msData.json"),
         ('env_str("INDEX_OUT", "cache/index.json")', "cache/index.json"),
     ],

@@ -9,74 +9,32 @@
 """
 from __future__ import annotations
 
-import json
 import os
-import subprocess
 import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from ms_data.core import paths
+from ms_data.core import paths, task_runner
 from ms_data.core.dates import today_jst
-from ms_data.core.env import env_flag as _env_flag
-from ms_data.core.env import env_float as _env_float
-from ms_data.core.env import env_int as _env_int
-from ms_data.core.env import env_str as _env_str
-from ms_data.core.json_io import load_json as _load_json_file
+from ms_data.core.env import env_flag, env_float, env_int, env_str
+from ms_data.core.task_runner import env, network_flags, require_env
+from ms_data.pipeline import update_fast
 from ms_data.pipeline.restore_snapshot import create_snapshot
-from ms_data.scraping.change_detection import (
-    can_use_changed_only as _can_use_changed_only,
-)
-from ms_data.scraping.defaults import DEFAULT_RATE, DEFAULT_TTL, INDEX_URL
+from ms_data.scraping.defaults import DEFAULT_RATE, DEFAULT_TTL
 
 # ---------------------------------------------------------------------------
-# 共通ヘルパー
+# レポート出力パス解決
 # ---------------------------------------------------------------------------
-
-
-def _env(name: str, default: str | Path) -> str:
-    """default 付き env_str の str 確定版（戻り値が None にならない）。"""
-    fallback = default.as_posix() if isinstance(default, Path) else default
-    return _env_str(name, fallback) or fallback
-
-
-def _run_python_module(module: str, *args: str) -> int:
-    completed = subprocess.run((sys.executable, "-m", module, *args), check=False)
-    return int(completed.returncode)
-
-
-def _require_env(name: str) -> str:
-    """必須の環境変数を取得する（未設定なら即終了）。"""
-    value = _env_str(name)
-    if value is None:
-        raise SystemExit(f"ERROR: environment variable {name} is required")
-    return value
-
-
-def _optional_arg(flag: str, env_name: str) -> list[str]:
-    """環境変数が設定されていれば `[flag, 値]`、未設定・空なら空リスト。"""
-    value = _env_str(env_name)
-    return [flag, value] if value else []
-
-
-def _switch(flag: str, env_name: str) -> list[str]:
-    """真偽の環境変数が立っていれば `[flag]`、そうでなければ空リスト。"""
-    return [flag] if _env_flag(env_name) else []
-
-
-def _network_flags() -> list[str]:
-    """NO_NET / FORCE 環境変数をスクレイパー共通の CLI フラグに変換する。"""
-    return [*_switch("--no-network", "NO_NET"), *_switch("--force", "FORCE")]
 
 
 def _report_date() -> str:
-    return _env("REPORT_DATE", today_jst())
+    return env("REPORT_DATE", today_jst())
 
 
 def _report_out(env_name: str, prefix: str, ext: str) -> str:
     report_date = _report_date()
-    reports_dir = _env("REPORTS_DIR", paths.REPORTS_DIR)
-    return _env(
+    reports_dir = env("REPORTS_DIR", paths.REPORTS_DIR)
+    return env(
         env_name,
         f"{paths.reports_month_dir(report_date, base_dir=reports_dir)}/{prefix}_{report_date}.{ext}",
     )
@@ -91,23 +49,7 @@ def _diff_out() -> str:
 
 
 def _raw_snapshot_file() -> str:
-    return _env("RAW_SNAPSHOT_FILE", f"raw_snapshot_{_report_date()}_runlocal.tar.xz")
-
-
-def _changed_index_out() -> str:
-    return _env("CHANGED_INDEX_OUT", paths.CHANGED_INDEX_JSON)
-
-
-def _changed_meta_out() -> str:
-    return _env("CHANGED_META_OUT", paths.CHANGED_INDEX_META_JSON)
-
-
-def _detail_fetch_state() -> str:
-    return _env("DETAIL_FETCH_STATE", paths.DETAIL_FETCH_STATE_JSON)
-
-
-def _fast_ttl() -> str:
-    return _env("FAST_TTL", _env("TTL", "1h"))
+    return env("RAW_SNAPSHOT_FILE", f"raw_snapshot_{_report_date()}_runlocal.tar.xz")
 
 
 # ---------------------------------------------------------------------------
@@ -122,11 +64,11 @@ def task_help() -> int:
 
 
 def task_format() -> int:
-    return _run_python_module("black", ".")
+    return task_runner.run_python_module("black", ".")
 
 
 def task_format_check() -> int:
-    rc = _run_python_module("black", "--check", ".")
+    rc = task_runner.run_python_module("black", "--check", ".")
     if rc != 0:
         print(
             "ERROR: black フォーマット差分があります。"
@@ -138,12 +80,12 @@ def task_format_check() -> int:
 
 
 def task_lint() -> int:
-    return _run_python_module("ruff", "check", ".")
+    return task_runner.run_python_module("ruff", "check", ".")
 
 
 def task_test_cov() -> int:
     # 計測対象・レポート形式は pyproject.toml の [tool.coverage.*] に一元管理
-    return _run_python_module("pytest", "-q", "--cov")
+    return task_runner.run_python_module("pytest", "-q", "--cov")
 
 
 # `ci` が順に実行するターゲット（失敗した時点で停止）
@@ -176,352 +118,134 @@ def task_ci() -> int:
 
 
 def task_validate() -> int:
-    return _run_python_module(
-        "ms_data.validation.validate_msdata", _env("MSDATA", paths.MSDATA)
-    )
-
-
-def task_validate_strict() -> int:
-    return _run_python_module(
-        "ms_data.validation.validate_msdata",
-        _env("MSDATA", paths.MSDATA),
-        "--fail-on-typo",
+    return task_runner.run_python_module(
+        "ms_data.validation.validate_msdata", env("MSDATA", paths.MSDATA)
     )
 
 
 def task_validate_official_overrides_schema() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.validate_official_overrides_schema",
         "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
+        env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
         "--schema",
-        _env("OFFICIAL_OVERRIDES_SCHEMA", paths.OFFICIAL_OVERRIDES_SCHEMA),
+        env("OFFICIAL_OVERRIDES_SCHEMA", paths.OFFICIAL_OVERRIDES_SCHEMA),
     )
 
 
 def task_validate_custom_parts() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.validate_custom_parts",
-        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
+        env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
     )
 
 
 def task_validate_weapons() -> int:
     """data/weapons.json（兵装名の一覧）のスキーマ・意味検証。"""
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.validate_weapons",
-        _env("WEAPONS", paths.WEAPONS_JSON),
+        env("WEAPONS", paths.WEAPONS_JSON),
         "--schema",
-        _env("WEAPONS_SCHEMA", paths.WEAPONS_SCHEMA),
+        env("WEAPONS_SCHEMA", paths.WEAPONS_SCHEMA),
     )
 
 
 def task_update_weapons() -> int:
     """取得済みの機体ページ HTML から data/weapons.json を更新する（追加取得なし）。"""
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.pipeline.update_weapons",
         "--index",
-        _env("INDEX_OUT", paths.INDEX_JSON),
+        env("INDEX_OUT", paths.INDEX_JSON),
         "--html-dir",
-        _env("HTML_DIR", paths.HTML_CACHE_DIR),
+        env("HTML_DIR", paths.HTML_CACHE_DIR),
         "--weapons",
-        _env("WEAPONS", paths.WEAPONS_JSON),
+        env("WEAPONS", paths.WEAPONS_JSON),
     )
 
 
 def task_validate_report_contract() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.validate_report_contract",
         "--mode",
-        _env("MODE", "ci"),
+        env("MODE", "ci"),
         "--manifest",
-        _env("REPORTS_MANIFEST", paths.REPORTS_MANIFEST),
+        env("REPORTS_MANIFEST", paths.REPORTS_MANIFEST),
         "--reports-dir",
-        _env("REPORTS_DIR", paths.REPORTS_DIR),
+        env("REPORTS_DIR", paths.REPORTS_DIR),
         "--report-date",
-        _env("REPORT_DATE", ""),
+        env("REPORT_DATE", ""),
         "--source-run-id",
-        _env("SOURCE_RUN_ID", ""),
+        env("SOURCE_RUN_ID", ""),
         "--head-ref",
-        _env("HEAD_REF", ""),
+        env("HEAD_REF", ""),
         "--diff-path",
-        _env("DIFF_PATH", ""),
+        env("DIFF_PATH", ""),
         "--provenance-path",
-        _env("PROVENANCE_PATH", ""),
+        env("PROVENANCE_PATH", ""),
         "--artifact-name",
-        _env("ARTIFACT_NAME", ""),
+        env("ARTIFACT_NAME", ""),
         "--snapshot-file",
-        _env("SNAPSHOT_FILE", ""),
+        env("SNAPSHOT_FILE", ""),
         "--release-tag",
-        _env("RELEASE_TAG", ""),
+        env("RELEASE_TAG", ""),
     )
 
 
 def task_validate_generated_reports() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.validate_generated_reports",
         "--reports-dir",
-        _env("REPORTS_DIR", paths.REPORTS_DIR),
+        env("REPORTS_DIR", paths.REPORTS_DIR),
         "--schema-dir",
-        _env("REPORT_SCHEMA_DIR", paths.REPORT_SCHEMAS_DIR),
+        env("REPORT_SCHEMA_DIR", paths.REPORT_SCHEMAS_DIR),
     )
 
 
 # ---------------------------------------------------------------------------
-# スクレイピング・差分検出
+# スクレイピング・正規化
 # ---------------------------------------------------------------------------
 
 
-SCRAPE_MODULE = "ms_data.scraping.scrape_msdata"
-
-
-def _scrape(*args: str) -> int:
-    return _run_python_module(SCRAPE_MODULE, *args)
-
-
-def _index_argv(ttl: str) -> list[str]:
-    """`index` サブコマンドの引数（scrape-index / update-fast 共用）。"""
-    return [
-        "index",
-        "--url",
-        _env("INDEX_URL", INDEX_URL),
-        "--out",
-        _env("INDEX_OUT", paths.INDEX_JSON),
-        "--ttl",
-        ttl,
-        *_network_flags(),
-    ]
-
-
-def _fetch_rate_limit_ttl(ttl: str) -> list[str]:
-    """詳細取得系サブコマンド共通の `--rate/--limit/--ttl`。"""
-    return [
-        "--rate",
-        str(_env_float("RATE", DEFAULT_RATE)),
-        "--limit",
-        str(_env_int("LIMIT", 0)),
-        "--ttl",
-        ttl,
-    ]
-
-
-def _details_argv(
-    *,
-    input_path: str,
-    ttl: str,
-    changed_only: bool,
-) -> list[str]:
-    """`details` サブコマンドの引数。"""
-    args = [
-        "details",
-        "--in",
-        input_path,
-        "--out",
-        _env("DETAILS_OUT", paths.DETAILS_JSONL),
-        *_fetch_rate_limit_ttl(ttl),
-        "--detail-fetch-state-out",
-        _detail_fetch_state(),
-        "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
-        *_network_flags(),
-    ]
-    if changed_only:
-        args.append("--changed-only")
-    return args
-
-
 def task_scrape_index() -> int:
-    return _scrape(*_index_argv(_env("TTL", DEFAULT_TTL)))
+    return update_fast.run_scrape(*update_fast.index_argv(env("TTL", DEFAULT_TTL)))
 
 
 def task_scrape_details() -> int:
-    return _scrape(
-        *_details_argv(
-            input_path=_env("DETAILS_IN", paths.INDEX_JSON),
-            ttl=_env("TTL", DEFAULT_TTL),
-            changed_only=_env_flag("CHANGED_ONLY"),
+    return update_fast.run_scrape(
+        *update_fast.details_argv(
+            input_path=env("DETAILS_IN", paths.INDEX_JSON),
+            ttl=env("TTL", DEFAULT_TTL),
+            changed_only=env_flag("CHANGED_ONLY"),
         )
     )
 
 
 def task_custom_parts() -> int:
     """カスタムパーツ一覧（1ページ）を取得し data/custom_parts.json を更新する。"""
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.scraping.custom_parts",
         "--out",
-        _env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
+        env("CUSTOM_PARTS", paths.CUSTOM_PARTS),
         "--ttl",
-        _env("TTL", DEFAULT_TTL),
-        *_network_flags(),
+        env("TTL", DEFAULT_TTL),
+        *network_flags(),
     )
-
-
-def task_detect_changed() -> int:
-    args = [
-        "detect-changed",
-        "--in",
-        _env("INDEX_OUT", paths.INDEX_JSON),
-        "--out",
-        _changed_index_out(),
-        "--meta-out",
-        _changed_meta_out(),
-        "--reports-dir",
-        _env("REPORTS_DIR", paths.REPORTS_DIR),
-        "--msdata",
-        _env("MSDATA", paths.MSDATA),
-        "--freshness-window",
-        _env("FRESHNESS_WINDOW", "1h"),
-        "--detail-fetch-state",
-        _detail_fetch_state(),
-        "--overrides-dir",
-        _env("OFFICIAL_OVERRIDES_DIR", paths.OFFICIAL_OVERRIDES_DIR),
-        "--stale-detail-days",
-        _env("STALE_DETAIL_DAYS", "14"),
-        "--min-age-coverage",
-        str(_env_float("MIN_AGE_COVERAGE", 0.95)),
-        *_optional_arg("--previous-provenance", "PREVIOUS_PROVENANCE"),
-        *_optional_arg("--now", "NOW"),
-        *_switch("--force-full", "FORCE_FULL"),
-        *_switch("--revalidate", "REVALIDATE"),
-    ]
-    return _scrape(*args)
-
-
-def _load_detect_changed_outputs() -> tuple[list[dict], dict] | None:
-    """detect-changed の出力 2 ファイルを読み、形が不正なら None（エラー出力済み）。"""
-    try:
-        changed_index = _load_json_file(Path(_changed_index_out()))
-        meta = _load_json_file(Path(_changed_meta_out()))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"ERROR: failed to read detect-changed outputs: {exc}", file=sys.stderr)
-        return None
-
-    if not isinstance(changed_index, list) or not isinstance(meta, dict):
-        print(
-            "ERROR: invalid detect-changed output shape "
-            f"(index={type(changed_index).__name__}, meta={type(meta).__name__})",
-            file=sys.stderr,
-        )
-        return None
-    return changed_index, meta
-
-
-def _fetch_changed_details(changed_index: list[dict], meta: dict, ttl: str) -> int:
-    """候補ページの詳細を取得する。理由が recent_update のみなら --changed-only。"""
-    use_changed_only = _can_use_changed_only(changed_index, meta) and not _env_flag(
-        "NO_NET"
-    )
-    return _scrape(
-        *_details_argv(
-            input_path=_changed_index_out(),
-            ttl="0s" if use_changed_only else ttl,
-            changed_only=use_changed_only,
-        )
-    )
-
-
-def _import_and_validate_if_details() -> int:
-    """details 出力が空でなければ import-details → validate-strict。"""
-    details_jsonl = Path(_env("DETAILS_OUT", paths.DETAILS_JSONL))
-    if not details_jsonl.exists() or details_jsonl.stat().st_size == 0:
-        print("update-fast: details output is empty, skip import/validate")
-        return 0
-
-    rc = task_import_details()
-    if rc != 0:
-        return rc
-    return task_validate_strict()
-
-
-def task_update_fast() -> int:
-    """差分のみ取得する高速更新（毎日の自動更新が使う一気通貫フロー）。
-
-    流れ:
-    1. index 取得（FAST_TTL、既定 1h）
-    2. detect-changed で再取得候補を選定 → 候補ゼロなら終了
-    3. 候補理由がすべて recent_update なら --changed-only + TTL 0s で
-       詳細取得（セマンティック変化のないページはパースをスキップ）。
-       それ以外の理由が混ざる場合は通常取得
-    4. 取得結果があれば import-details → validate-strict
-    """
-    ttl = _fast_ttl()
-    raw_out = _env_str("OFFICIAL_OVERRIDE_RAW_OUT")
-    if raw_out:
-        raw_path = Path(raw_out)
-        raw_path.parent.mkdir(parents=True, exist_ok=True)
-        raw_path.write_text("[]\n", encoding="utf-8")
-    audit_out = _env_str("SOURCE_SLOT_AUDIT_OUT")
-    if audit_out:
-        from ms_data.audit.source_slots import empty_audit
-
-        audit_path = Path(audit_out)
-        audit_path.parent.mkdir(parents=True, exist_ok=True)
-        audit_path.write_text(json.dumps(empty_audit()) + "\n", encoding="utf-8")
-
-    rc = _scrape(*_index_argv(ttl))
-    if rc != 0:
-        return rc
-
-    rc = task_detect_changed()
-    if rc != 0:
-        return rc
-
-    outputs = _load_detect_changed_outputs()
-    if outputs is None:
-        return 1
-    changed_index, meta = outputs
-
-    # 候補ゼロ・全件取得失敗でも今回の空結果を保存し、前回の取得証拠を残さない。
-    for path, empty in (
-        (Path(_env("DETAILS_OUT", paths.DETAILS_JSONL)), ""),
-        (Path(_env("DETAILS_JSON", paths.DETAILS_JSON)), "[]\n"),
-    ):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(empty, encoding="utf-8")
-
-    if int(meta.get("candidate_count", 0)) <= 0:
-        print("update-fast: no candidate pages, skip details/import/validate")
-        return 0
-
-    rc = _fetch_changed_details(changed_index, meta, ttl)
-
-    if rc != 0:
-        return rc
-
-    return _import_and_validate_if_details()
 
 
 def task_labels() -> int:
-    return _scrape(
+    return update_fast.run_scrape(
         "labels",
         "--in",
-        _env("INDEX_OUT", paths.INDEX_JSON),
+        env("INDEX_OUT", paths.INDEX_JSON),
         "--out",
-        _env("LABELS_OUT", paths.LABELS_RAW_JSONL),
-        *_fetch_rate_limit_ttl(_env("TTL", DEFAULT_TTL)),
-        *_network_flags(),
+        env("LABELS_OUT", paths.LABELS_RAW_JSONL),
+        *update_fast.fetch_rate_limit_ttl(env("TTL", DEFAULT_TTL)),
+        *network_flags(),
     )
-
-
-# ---------------------------------------------------------------------------
-# 取込・正規化
-# ---------------------------------------------------------------------------
 
 
 def task_normalize() -> int:
-    return _run_python_module("ms_data.pipeline.update_msdata", "-i")
-
-
-def task_import_details() -> int:
-    """details.jsonl → details.json 変換 → msData.json へマージ。"""
-    details_jsonl = _env("DETAILS_OUT", paths.DETAILS_JSONL)
-    details_json = _env("DETAILS_JSON", paths.DETAILS_JSON)
-    rc = _run_python_module(
-        "ms_data.pipeline.jsonl_to_json", details_jsonl, details_json
-    )
-    if rc != 0:
-        return rc
-    return _run_python_module("ms_data.pipeline.update_msdata", "-i", details_json)
+    return task_runner.run_python_module("ms_data.pipeline.update_msdata", "-i")
 
 
 # ---------------------------------------------------------------------------
@@ -535,31 +259,31 @@ def task_provenance() -> int:
         "--date",
         report_date,
         "--index",
-        _env("INDEX_OUT", paths.INDEX_JSON),
+        env("INDEX_OUT", paths.INDEX_JSON),
         "--details-jsonl",
-        _env("DETAILS_OUT", paths.DETAILS_JSONL),
+        env("DETAILS_OUT", paths.DETAILS_JSONL),
         "--details-json",
-        _env("DETAILS_JSON", paths.DETAILS_JSON),
+        env("DETAILS_JSON", paths.DETAILS_JSON),
         "--msdata",
-        _env("MSDATA", paths.MSDATA),
+        env("MSDATA", paths.MSDATA),
         "--diff",
         _diff_out(),
         "--html-dir",
-        _env("HTML_DIR", paths.HTML_CACHE_DIR),
+        env("HTML_DIR", paths.HTML_CACHE_DIR),
         "--out",
         _provenance_out(),
         "--ttl",
-        _env("TTL", DEFAULT_TTL),
+        env("TTL", DEFAULT_TTL),
         "--rate",
-        str(_env_float("RATE", DEFAULT_RATE)),
+        str(env_float("RATE", DEFAULT_RATE)),
         "--limit",
-        str(_env_int("LIMIT", 0)),
+        str(env_int("LIMIT", 0)),
         "--artifact-name",
-        _env("RAW_ARTIFACT_NAME", f"raw-snapshot-{report_date}-run-local"),
+        env("RAW_ARTIFACT_NAME", f"raw-snapshot-{report_date}-run-local"),
         "--artifact-retention-days",
-        str(_env_int("ARTIFACT_RETENTION_DAYS", 90)),
+        str(env_int("ARTIFACT_RETENTION_DAYS", 90)),
     ]
-    return _run_python_module("ms_data.pipeline.generate_provenance", *args)
+    return task_runner.run_python_module("ms_data.pipeline.generate_provenance", *args)
 
 
 def task_snapshot() -> int:
@@ -571,19 +295,19 @@ def task_snapshot() -> int:
     snapshot_path = Path(_raw_snapshot_file())
     # 生成されなかったファイル（差分なしの diff・未指定の証跡）は create_snapshot が除外する。
     optional_evidence = (
-        _env_str("SOURCE_SLOT_AUDIT_OUT"),
-        _env_str("SOURCE_SLOT_REPORT_OUT"),
-        _env_str("SOURCE_EXCERPT_FILE"),
-        _env_str("OFFICIAL_OVERRIDE_RAW_OUT"),
+        env_str("SOURCE_SLOT_AUDIT_OUT"),
+        env_str("SOURCE_SLOT_REPORT_OUT"),
+        env_str("SOURCE_EXCERPT_FILE"),
+        env_str("OFFICIAL_OVERRIDE_RAW_OUT"),
     )
     files = [
-        _env("HTML_DIR", paths.HTML_CACHE_DIR),
-        _env("INDEX_OUT", paths.INDEX_JSON),
-        _env("DETAILS_OUT", paths.DETAILS_JSONL),
-        _env("DETAILS_JSON", paths.DETAILS_JSON),
-        _detail_fetch_state(),
-        _changed_meta_out(),
-        _changed_index_out(),
+        env("HTML_DIR", paths.HTML_CACHE_DIR),
+        env("INDEX_OUT", paths.INDEX_JSON),
+        env("DETAILS_OUT", paths.DETAILS_JSONL),
+        env("DETAILS_JSON", paths.DETAILS_JSON),
+        update_fast.detail_fetch_state(),
+        update_fast.changed_meta_out(),
+        update_fast.changed_index_out(),
         _provenance_out(),
         _diff_out(),
         *(path for path in optional_evidence if path),
@@ -594,20 +318,20 @@ def task_snapshot() -> int:
 
 
 def task_restore_snapshot() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.pipeline.restore_snapshot",
         "--snapshot",
-        _require_env("SNAPSHOT"),
+        require_env("SNAPSHOT"),
         "--out-dir",
-        _env("OUT_DIR", "."),
+        env("OUT_DIR", "."),
     )
 
 
 def task_verify_snapshot_restore() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.validation.verify_snapshot_restore",
         "--root",
-        _env("ROOT", "."),
+        env("ROOT", "."),
     )
 
 
@@ -617,22 +341,22 @@ def task_verify_snapshot_restore() -> int:
 
 
 def task_audit_labels() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.audit.audit_labels",
         "--in",
-        _env("LABELS_OUT", paths.LABELS_RAW_JSONL),
+        env("LABELS_OUT", paths.LABELS_RAW_JSONL),
         "--out",
         _report_out("AUDIT_LABELS_OUT", "label_audit", "md"),
     )
 
 
 def task_audit_index() -> int:
-    return _run_python_module(
+    return task_runner.run_python_module(
         "ms_data.audit.audit_index_vs_msdata",
         "--index",
-        _env("INDEX_OUT", paths.INDEX_JSON),
+        env("INDEX_OUT", paths.INDEX_JSON),
         "--ms",
-        _env("MSDATA", paths.MSDATA),
+        env("MSDATA", paths.MSDATA),
         "--out",
         _report_out("AUDIT_INDEX_OUT", "index_ms_audit", "md"),
     )
@@ -645,16 +369,16 @@ TASKS: dict[str, Callable[[], int]] = {
     "lint": task_lint,
     "test-cov": task_test_cov,
     "validate": task_validate,
-    "validate-strict": task_validate_strict,
+    "validate-strict": update_fast.validate_strict,
     "normalize": task_normalize,
     "ci": task_ci,
     "scrape-index": task_scrape_index,
     "scrape-details": task_scrape_details,
     "custom-parts": task_custom_parts,
     "validate-custom-parts": task_validate_custom_parts,
-    "detect-changed": task_detect_changed,
-    "update-fast": task_update_fast,
-    "import-details": task_import_details,
+    "detect-changed": update_fast.run_detect_changed,
+    "update-fast": update_fast.run_update_fast,
+    "import-details": update_fast.import_details,
     "labels": task_labels,
     "audit-labels": task_audit_labels,
     "provenance": task_provenance,

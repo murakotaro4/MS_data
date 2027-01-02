@@ -2,7 +2,7 @@
 
 import pytest
 
-import ms_data.scraping.scrape_msdata as sm
+from ms_data.scraping.detail_page import parse_details
 
 _BASE_STATS: tuple[tuple[str, int, int], ...] = (
     ("機体HP", 10000, 1000),
@@ -86,7 +86,7 @@ def _make_html_with_fullst(
 )
 def test_fullst_single_entry(row_html, expected_entry):
     """数値セル、および強行出撃のハイフン（-）は fullst 項目として採用される。"""
-    per_level = sm.parse_details(_make_html_with_fullst(row_html))
+    per_level = parse_details(_make_html_with_fullst(row_html))
 
     assert 1 in per_level
     assert per_level[1]["fullst"] == [expected_entry]
@@ -102,7 +102,7 @@ def test_fullst_single_entry(row_html, expected_entry):
 )
 def test_fullst_excludes_non_special_without_points(row_html):
     """強行出撃以外のハイフン（-）や空セルは fullst に含めない。"""
-    per_level = sm.parse_details(_make_html_with_fullst(row_html))
+    per_level = parse_details(_make_html_with_fullst(row_html))
 
     assert 1 in per_level
     assert "fullst" not in per_level[1]
@@ -117,7 +117,7 @@ def test_fullst_sort_none_first():
         <tr><th>スラスター強化</th><th>Lv1</th><td>1000</td><td>効果:+5</td></tr>
         """
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 1 in per_level
     fullst = per_level[1]["fullst"]
@@ -134,7 +134,7 @@ def test_fullst_fallback_with_none_points():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 1 in per_level and 2 in per_level
     assert [e["points"] for e in per_level[1]["fullst"]] == [2000, 4000]
@@ -150,7 +150,7 @@ def test_fullst_skip_missing_points_per_level():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 2 in per_level
     assert per_level[2]["fullst"] == [{"name": "AD-FCS", "level": 1, "points": 1100}]
@@ -165,7 +165,7 @@ def test_fullst_fallback_when_upper_level_cells_are_blank():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert per_level[1]["fullst"] == [
         {"name": "シールド構造強化", "level": 1, "points": 450},
@@ -187,7 +187,7 @@ def test_fullst_strong_sortie_stays_first_when_mixed_with_fallback():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     lv2_fullst = per_level[2]["fullst"]
     assert [e["name"] for e in lv2_fullst] == ["強行出撃", "AD-PA", "冷却補助システム"]
@@ -204,7 +204,7 @@ def test_fullst_same_section_upgrade_does_not_copy_previous_level():
         levels=2,
         header_row="<tr><th>リスト名</th><th>Lv</th><th>Lv1</th><th>Lv2</th><th>効果</th></tr>",
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert per_level[1]["fullst"] == [{"name": "AD-FCS", "level": 1, "points": 100}]
     assert per_level[2]["fullst"] == [{"name": "AD-FCS", "level": 2, "points": 200}]
@@ -221,7 +221,7 @@ def test_fullst_fallback_when_level_cells_are_missing():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 1 in per_level and 2 in per_level
     lv1_fullst = per_level[1]["fullst"]
@@ -241,7 +241,7 @@ def test_fullst_when_current_level_is_only_strong_sortie():
         """,
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 1 in per_level and 2 in per_level
     assert [e["name"] for e in per_level[1]["fullst"]] == [
@@ -258,7 +258,7 @@ def test_fullst_only_strong_sortie_remains_single_entry():
         "<tr><th>強行出撃</th><th>Lv1</th><td>-</td><td>-</td><td>効果:+500</td></tr>",
         levels=2,
     )
-    per_level = sm.parse_details(html)
+    per_level = parse_details(html)
 
     assert 1 in per_level and 2 in per_level
     for lv in (1, 2):

@@ -64,8 +64,6 @@ ignore = ["E402", "E501"]
 known-local-folder = ["auto_review_helpers", "helpers", "workflow_contract"]
 
 [tool.ruff.lint.per-file-ignores]
-# CLI と後方互換 API を提供する facade の意図的な re-export。
-"ms_data/scraping/scrape_msdata.py" = ["F401"]
 # テスト関数は pytest フィクスチャ引数の型注釈を省略する慣例があるため除外。
 "tests/**/*.py" = ["ANN"]
 

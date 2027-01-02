@@ -7,6 +7,9 @@ from pathlib import Path
 import pytest
 
 import ms_data.tasks as tasks
+from ms_data.core import task_runner
+from ms_data.pipeline import update_fast
+from ms_data.scraping import defaults as scrape_defaults
 
 
 @pytest.fixture
@@ -17,7 +20,7 @@ def capture(monkeypatch):
         calls.append((module, args))
         return 0
 
-    monkeypatch.setattr(tasks, "_run_python_module", fake_run_python_module)
+    monkeypatch.setattr(task_runner, "run_python_module", fake_run_python_module)
     for name in (
         "NO_NET",
         "FORCE",
@@ -35,11 +38,11 @@ def test_scrape_index_argv_order(capture):
     assert tasks.task_scrape_index() == 0
     assert capture == [
         (
-            tasks.SCRAPE_MODULE,
+            update_fast.SCRAPE_MODULE,
             (
                 "index",
                 "--url",
-                tasks.INDEX_URL,
+                scrape_defaults.INDEX_URL,
                 "--out",
                 "cache/index.json",
                 "--ttl",
@@ -111,7 +114,7 @@ def test_format_check_invokes_black_and_hints_fix_on_failure(
     assert capture == [("black", ("--check", "."))]
     assert capsys.readouterr().err == ""
 
-    monkeypatch.setattr(tasks, "_run_python_module", lambda *_args: 1)
+    monkeypatch.setattr(task_runner, "run_python_module", lambda *_args: 1)
     assert tasks.task_format_check() == 1
     assert "ms_data.tasks format" in capsys.readouterr().err
 
@@ -124,9 +127,9 @@ def test_load_detect_changed_outputs_reports_invalid_shape(
     (tmp_path / "cache/index_changed.json").write_text("{}", encoding="utf-8")
     (tmp_path / "cache/index_changed_meta.json").write_text("[]", encoding="utf-8")
 
-    assert tasks._load_detect_changed_outputs() is None
+    assert update_fast._load_detect_changed_outputs() is None
     assert "invalid detect-changed output shape" in capsys.readouterr().err
 
     (tmp_path / "cache/index_changed.json").write_text("{not json", encoding="utf-8")
-    assert tasks._load_detect_changed_outputs() is None
+    assert update_fast._load_detect_changed_outputs() is None
     assert "failed to read detect-changed outputs" in capsys.readouterr().err

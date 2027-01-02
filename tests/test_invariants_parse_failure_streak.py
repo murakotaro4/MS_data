@@ -26,6 +26,8 @@ from hypothesis.errors import InvalidArgument
 from hypothesis.stateful import RuleBasedStateMachine, invariant, rule
 
 import ms_data.scraping.scrape_msdata as sm
+from ms_data.core import paths
+from ms_data.net.cache_http import CacheHTTP
 from ms_data.scraping.fetch_state import is_detail_parse_failure
 
 from helpers import write_json
@@ -70,7 +72,7 @@ class ParseFailureStreakStateMachine(RuleBasedStateMachine):
         os.chdir(workdir)
         self._pending: list[str] = []
         self._stack.enter_context(patch.object(sm, "get_client", object))
-        self._stack.enter_context(patch.object(sm.CacheHTTP, "get", self._fetch))
+        self._stack.enter_context(patch.object(CacheHTTP, "get", self._fetch))
         self._stack.enter_context(patch.object(sm, "parse_details", self._parse))
         # モデル: URL → 直近に対象となった実行の最終結果 / 連続失敗フラグの期待値
         self.last_outcome: dict[str, str] = {}
@@ -108,7 +110,7 @@ class ParseFailureStreakStateMachine(RuleBasedStateMachine):
         argv = ["details", "--in", "index.json", "--no-network", "--changed-only"]
         assert sm.main(argv) == 0
         assert self._pending == []
-        state_path = sm.paths.DETAIL_FETCH_STATE_JSON
+        state_path = paths.DETAIL_FETCH_STATE_JSON
         self.items = json.loads(state_path.read_text(encoding="utf-8"))["items"]
 
         final = dict(visits)  # 同一実行の重複 URL は最後の結果が記録に残る
