@@ -111,7 +111,7 @@ def _build_cache(args: argparse.Namespace, *, rate: float | None = None) -> Cach
     ため、必ずモジュール global 経由で参照すること。
     """
     cfg = CacheConfig(
-        ttl_seconds=parse_ttl(getattr(args, "ttl", "7d")),
+        ttl_seconds=parse_ttl(getattr(args, "ttl", DEFAULT_TTL)),
         no_network=getattr(args, "no_network", False),
         force=getattr(args, "force", False),
         # レート制限は実際のネットワーク取得時のみ適用（キャッシュヒットは待機しない）
@@ -196,7 +196,7 @@ def cmd_details(args: argparse.Namespace) -> int:
     out.parent.mkdir(parents=True, exist_ok=True)
     cache = _build_cache(args, rate=args.rate)
     detail_state_path = Path(
-        getattr(args, "detail_fetch_state_out", "") or "cache/detail_fetch_state.json"
+        getattr(args, "detail_fetch_state_out", "") or paths.DETAIL_FETCH_STATE_JSON
     )
     detail_state = load_detail_fetch_state(detail_state_path)
     parse_failures_before_run = {
@@ -337,12 +337,14 @@ def cmd_all(args: argparse.Namespace) -> int:
         out=args.out,
         rate=args.rate,
         limit=args.limit,
-        ttl=getattr(args, "ttl", "7d"),
+        ttl=getattr(args, "ttl", DEFAULT_TTL),
         no_network=getattr(args, "no_network", False),
         force=getattr(args, "force", False),
         changed_only=getattr(args, "changed_only", False),
         detail_fetch_state_out=getattr(
-            args, "detail_fetch_state_out", "cache/detail_fetch_state.json"
+            args,
+            "detail_fetch_state_out",
+            paths.DETAIL_FETCH_STATE_JSON.as_posix(),
         ),
         fetch_stats_out=fetch_stats_out,
         overrides_dir=getattr(args, "overrides_dir", OFFICIAL_OVERRIDES_DIR),
@@ -405,8 +407,7 @@ def cmd_detect_changed(args: argparse.Namespace) -> int:
     if stale_detail_days is not None or revalidate:
         detail_fetch_state = load_detail_fetch_state(
             Path(
-                getattr(args, "detail_fetch_state", "")
-                or "cache/detail_fetch_state.json"
+                getattr(args, "detail_fetch_state", "") or paths.DETAIL_FETCH_STATE_JSON
             )
         )
     selected, meta = select_changed_index_items(

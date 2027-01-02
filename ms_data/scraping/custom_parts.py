@@ -22,6 +22,7 @@ from bs4 import BeautifulSoup, Tag
 from ms_data.core import paths
 from ms_data.core.json_io import load_json
 from ms_data.core.labels import clean_text
+from ms_data.scraping.defaults import DEFAULT_TTL
 
 CUSTOM_PARTS_URL = "https://w.atwiki.jp/battle-operation2/pages/263.html"
 DEFAULT_OUT = paths.CUSTOM_PARTS.as_posix()
@@ -196,7 +197,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--html", help="pages/263 の保存済み HTML（指定時は取得しない）")
     p.add_argument("--url", default=CUSTOM_PARTS_URL)
     p.add_argument("--out", default=DEFAULT_OUT)
-    p.add_argument("--ttl", default="7d")
+    p.add_argument("--ttl", default=DEFAULT_TTL)
     p.add_argument("--no-network", action="store_true")
     p.add_argument("--force", action="store_true")
     p.add_argument(
