@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pytest
 
+from ms_data.gh import issue_upsert
 from ms_data.gh import notify_override_due as due
 from ms_data.gh.gh_json import gh_api_json
 from ms_data.gh.notify_override_due import (
@@ -13,6 +14,7 @@ from ms_data.gh.notify_override_due import (
     parse_due_counts,
     should_comment,
 )
+from ms_data.gh.repo_labels import LABEL_SPECS
 
 REPO = "owner/repo"
 ISSUES_ENDPOINT = f"repos/{REPO}/issues?state=open&labels=override-due&per_page=100"
@@ -109,8 +111,6 @@ def _runner(open_issues, comments=None, created_number=8):
             return json.dumps({"id": 99})
         if endpoint == f"repos/{REPO}/issues" and "-X" in cmd:
             return json.dumps({"number": created_number})
-        if "PATCH" in cmd:
-            return json.dumps({"state": "closed"})
         raise AssertionError(f"unexpected command: {cmd}")
 
     return runner, calls
@@ -134,6 +134,39 @@ def _existing_issue(number=218, body=""):
         "title": "official_overrides 期限確認",
         "labels": [{"name": "override-due"}, {"name": "official-overrides"}],
         "body": body,
+    }
+
+
+def test_ensure_override_due_issue_passes_expected_upsert_args(monkeypatch):
+    captured = {}
+
+    def fake_ensure_labels(repo, specs, *, runner):
+        captured["labels"] = (repo, list(specs), runner)
+
+    def fake_upsert_issue(**kwargs):
+        captured["upsert"] = kwargs
+        return ("skipped", 218)
+
+    monkeypatch.setattr(issue_upsert, "ensure_labels", fake_ensure_labels)
+    monkeypatch.setattr(issue_upsert, "upsert_issue", fake_upsert_issue)
+    sentinel_runner = lambda cmd: ""  # noqa: E731
+
+    assert _ensure(sentinel_runner) == ("skipped", 218)
+    assert captured["labels"] == (
+        REPO,
+        [LABEL_SPECS["override-due"], LABEL_SPECS["official-overrides"]],
+        sentinel_runner,
+    )
+    upsert_kwargs = captured["upsert"]
+    assert callable(upsert_kwargs.pop("should_comment"))
+    assert upsert_kwargs == {
+        "repo": REPO,
+        "title": "official_overrides 期限確認",
+        "body": _body(),
+        "label": "override-due",
+        "extra_labels": ("official-overrides",),
+        "subject": "期限情報",
+        "runner": sentinel_runner,
     }
 
 
@@ -176,7 +209,7 @@ def test_skips_comment_when_latest_counts_and_targets_unchanged():
 )
 def test_comments_once_to_establish_identity_after_legacy_notification(body):
     comments = [{"body": body}]
-    runner, calls = _runner([_existing_issue()], comments=comments)
+    runner, _ = _runner([_existing_issue()], comments=comments)
 
     assert _ensure(runner) == ("commented", 218)
     comments.append({"body": _body()})
@@ -196,13 +229,6 @@ def test_comments_when_same_counts_have_different_targets():
     assert _ensure(runner, fingerprint=OTHER_FINGERPRINT) == ("skipped", 218)
 
 
-def test_closed_due_issue_does_not_suppress_creation():
-    closed = {**_existing_issue(body=_body()), "state": "closed"}
-    runner, calls = _runner([closed])
-
-    assert _ensure(runner) == ("created", 8)
-
-
 def test_comments_when_counts_changed():
     runner, calls = _runner(
         [_existing_issue(body=_body(review=46, remove=0))], comments=[]
@@ -218,23 +244,9 @@ def test_comments_when_counts_changed():
 
 
 def test_comments_when_no_previous_counts_are_readable():
-    runner, calls = _runner([_existing_issue(body="手書きの本文")], comments=[])
+    runner, _ = _runner([_existing_issue(body="手書きの本文")], comments=[])
 
     assert _ensure(runner) == ("commented", 218)
-
-
-def test_duplicate_issues_are_converged_to_lowest_number():
-    runner, calls = _runner(
-        [_existing_issue(number=230), _existing_issue(number=218)], comments=[]
-    )
-
-    assert _ensure(runner) == ("deduplicated", 218)
-    close = next(cmd for cmd in calls if cmd[2] == f"repos/{REPO}/issues/230")
-    assert "-X" in close and "PATCH" in close
-    assert any(
-        cmd[2] == f"repos/{REPO}/issues/218/comments" and "期限情報を集約" in cmd[-1]
-        for cmd in calls
-    )
 
 
 def test_gh_api_json_repeats_sequence_fields():
@@ -266,27 +278,30 @@ def test_gh_api_json_repeats_sequence_fields():
     ]
 
 
+def _cli_args(*, review_due="1", remove_due="0", extra=()):
+    return [
+        "--repo",
+        REPO,
+        "--report-date",
+        "20260901",
+        "--review-due",
+        review_due,
+        "--remove-due",
+        remove_due,
+        *extra,
+        "--audit-report",
+        "r.md",
+        "--run-url",
+        RUN_URL,
+    ]
+
+
 def test_main_skips_when_no_due(capsys, monkeypatch):
     monkeypatch.setattr(
         due, "ensure_override_due_issue", lambda **_: pytest.fail("must not call")
     )
 
-    code = due.main(
-        [
-            "--repo",
-            REPO,
-            "--report-date",
-            "20260901",
-            "--review-due",
-            "0",
-            "--remove-due",
-            "0",
-            "--audit-report",
-            "r.md",
-            "--run-url",
-            RUN_URL,
-        ]
-    )
+    code = due.main(_cli_args(review_due="0", remove_due="0"))
 
     assert code == 0
     assert "スキップ" in capsys.readouterr().out
@@ -303,24 +318,16 @@ def test_main_writes_step_summary_and_reports_action(tmp_path: Path, monkeypatch
     summary = tmp_path / "summary.md"
 
     code = due.main(
-        [
-            "--repo",
-            REPO,
-            "--report-date",
-            "20260901",
-            "--review-due",
-            "46",
-            "--remove-due",
-            "0",
-            "--due-fingerprint",
-            FINGERPRINT,
-            "--audit-report",
-            "r.md",
-            "--run-url",
-            RUN_URL,
-            "--step-summary",
-            str(summary),
-        ]
+        _cli_args(
+            review_due="46",
+            remove_due="0",
+            extra=(
+                "--due-fingerprint",
+                FINGERPRINT,
+                "--step-summary",
+                str(summary),
+            ),
+        )
     )
 
     assert code == 0
@@ -336,22 +343,7 @@ def test_main_returns_one_when_notification_fails(monkeypatch, capsys):
 
     monkeypatch.setattr(due, "ensure_override_due_issue", _boom)
 
-    code = due.main(
-        [
-            "--repo",
-            REPO,
-            "--report-date",
-            "20260901",
-            "--review-due",
-            "1",
-            "--remove-due",
-            "0",
-            "--audit-report",
-            "r.md",
-            "--run-url",
-            RUN_URL,
-        ]
-    )
+    code = due.main(_cli_args(review_due="1", remove_due="0"))
 
     assert code == 1
     assert "gh down" in capsys.readouterr().err
@@ -359,44 +351,18 @@ def test_main_returns_one_when_notification_fails(monkeypatch, capsys):
 
 def test_main_rejects_negative_counts():
     with pytest.raises(SystemExit):
-        due.parse_args(
-            [
-                "--repo",
-                REPO,
-                "--report-date",
-                "20260901",
-                "--review-due",
-                "-1",
-                "--remove-due",
-                "0",
-                "--audit-report",
-                "r.md",
-                "--run-url",
-                RUN_URL,
-            ]
-        )
+        due.parse_args(_cli_args(review_due="-1", remove_due="0"))
 
 
 @pytest.mark.parametrize("fingerprint", ["", "invalid", "A" * 64, "a" * 63])
 def test_main_rejects_invalid_fingerprint(fingerprint):
     with pytest.raises(SystemExit):
         due.parse_args(
-            [
-                "--repo",
-                REPO,
-                "--report-date",
-                "20260901",
-                "--review-due",
-                "1",
-                "--remove-due",
-                "0",
-                "--due-fingerprint",
-                fingerprint,
-                "--audit-report",
-                "r.md",
-                "--run-url",
-                RUN_URL,
-            ]
+            _cli_args(
+                review_due="1",
+                remove_due="0",
+                extra=("--due-fingerprint", fingerprint),
+            )
         )
 
 

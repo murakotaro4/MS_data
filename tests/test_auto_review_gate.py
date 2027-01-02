@@ -2,12 +2,44 @@ import pytest
 
 from ms_data.gh.review.auto_review_gate import NO_ISSUES_PREFIX, evaluate
 
-from auto_review_helpers import CODEX_BOT, codex_summary_body
+from auto_review_helpers import CODEX_BOT, HEAD_SHA, codex_summary_body
 
-HEAD_SHA = "abc123"
 SINCE = "2026-05-31T08:45:23Z"
+AFTER_SINCE = "2026-05-31T08:47:49Z"
 CODEX_USER = {"login": "chatgpt-codex-connector"}
 FULL_HEAD = "a" * 40
+DISCONNECT_BODY = "To use Codex here, create a Codex account and connect to github"
+
+
+def _eval(
+    *,
+    reviews=(),
+    file_comments=(),
+    issue_comments=(),
+    reactions=(),
+    head_sha: str = HEAD_SHA,
+    since: str = SINCE,
+    resolved_comment_ids: set[str] | None = None,
+) -> dict:
+    return evaluate(
+        reviews=list(reviews),
+        file_comments=list(file_comments),
+        issue_comments=list(issue_comments),
+        reactions=list(reactions),
+        head_sha=head_sha,
+        since=since,
+        resolved_comment_ids=resolved_comment_ids,
+    )
+
+
+def _issue_comment(
+    body: str,
+    *,
+    created_at: str = AFTER_SINCE,
+    user: dict = CODEX_USER,
+    **extra,
+) -> dict:
+    return {"user": user, "created_at": created_at, "body": body, **extra}
 
 
 @pytest.mark.parametrize(
@@ -27,20 +59,7 @@ FULL_HEAD = "a" * 40
     ],
 )
 def test_no_issue_comment_is_terminal_and_mergeable(body):
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": body,
-            }
-        ],
-        reactions=[],
-        head_sha=HEAD_SHA,
-        since=SINCE,
-    )
+    result = _eval(issue_comments=[_issue_comment(body, created_at=AFTER_SINCE)])
 
     assert result["no_issue_comment_count"] == 1
     assert result["review_complete"] is True
@@ -49,25 +68,13 @@ def test_no_issue_comment_is_terminal_and_mergeable(body):
 
 
 def test_empty_review_summary_is_not_terminal() -> None:
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": (
-                    "<!-- codex-pull-request-review-summary -->\n"
-                    "<!-- codex-review-state:v1 {} -->\n\n"
-                    "## Codex Review Summary\n"
-                    "Codex Review: Didn't find any major issues."
-                ),
-            }
-        ],
-        reactions=[],
-        head_sha=HEAD_SHA,
-        since=SINCE,
+    body = (
+        "<!-- codex-pull-request-review-summary -->\n"
+        "<!-- codex-review-state:v1 {} -->\n\n"
+        "## Codex Review Summary\n"
+        "Codex Review: Didn't find any major issues."
     )
+    result = _eval(issue_comments=[_issue_comment(body, created_at=AFTER_SINCE)])
 
     assert result["no_issue_comment_count"] == 0
     assert result["merge_ok"] is False
@@ -80,14 +87,11 @@ def test_summary_edited_for_new_head_is_terminal_but_old_receipt_is_not() -> Non
         "created_at": "2026-05-31T08:00:00Z",
         "updated_at": SINCE,
     }
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
+    result = _eval(
         issue_comments=[
             {**comment, "body": codex_summary_body(FULL_HEAD)},
             {**comment, "body": NO_ISSUES_PREFIX},
         ],
-        reactions=[],
         head_sha=FULL_HEAD,
         since=SINCE,
     )
@@ -97,18 +101,14 @@ def test_summary_edited_for_new_head_is_terminal_but_old_receipt_is_not() -> Non
 
 @pytest.mark.parametrize("updated", [None, "bad-date", "2026-05-31T08:45:22Z"])
 def test_summary_requires_a_valid_recent_timestamp(updated: str | None) -> None:
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
+    result = _eval(
         issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:00:00Z",
-                "updated_at": updated,
-                "body": codex_summary_body(FULL_HEAD),
-            }
+            _issue_comment(
+                codex_summary_body(FULL_HEAD),
+                created_at="2026-05-31T08:00:00Z",
+                updated_at=updated,
+            )
         ],
-        reactions=[],
         head_sha=FULL_HEAD,
         since=SINCE,
     )
@@ -133,11 +133,8 @@ def test_summary_requires_a_valid_recent_timestamp(updated: str | None) -> None:
     ],
 )
 def test_invalid_or_ambiguous_summary_is_not_a_receipt(body: str) -> None:
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[{"user": CODEX_USER, "created_at": SINCE, "body": body}],
-        reactions=[],
+    result = _eval(
+        issue_comments=[_issue_comment(body, created_at=SINCE)],
         head_sha=FULL_HEAD,
         since=SINCE,
     )
@@ -146,19 +143,8 @@ def test_invalid_or_ambiguous_summary_is_not_a_receipt(body: str) -> None:
 
 
 def test_generic_codex_comment_does_not_make_review_complete():
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": "I'll take a look.",
-            }
-        ],
-        reactions=[],
-        head_sha=HEAD_SHA,
-        since=SINCE,
+    result = _eval(
+        issue_comments=[_issue_comment("I'll take a look.", created_at=AFTER_SINCE)]
     )
 
     assert result["issue_comment_count"] == 1
@@ -168,19 +154,7 @@ def test_generic_codex_comment_does_not_make_review_complete():
 
 
 def test_codex_reaction_is_activity_but_not_review_complete():
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[],
-        reactions=[
-            {
-                "user": CODEX_USER,
-                "content": "+1",
-            }
-        ],
-        head_sha=HEAD_SHA,
-        since=SINCE,
-    )
+    result = _eval(reactions=[{"user": CODEX_USER, "content": "+1"}])
 
     assert result["reaction_count"] == 1
     assert result["terminal_count"] == 0
@@ -190,19 +164,11 @@ def test_codex_reaction_is_activity_but_not_review_complete():
 
 
 def test_file_comment_blocks_merge_even_without_review_body():
-    result = evaluate(
-        reviews=[],
+    result = _eval(
         file_comments=[
-            {
-                "user": CODEX_USER,
-                "commit_id": HEAD_SHA,
-                "body": "Please fix this.",
-            }
+            {"user": CODEX_USER, "commit_id": HEAD_SHA, "body": "Please fix this."}
         ],
-        issue_comments=[],
-        reactions=[],
         head_sha=HEAD_SHA,
-        since=SINCE,
     )
 
     assert result["review_complete"] is True
@@ -211,7 +177,7 @@ def test_file_comment_blocks_merge_even_without_review_body():
 
 
 def test_resolved_file_comment_does_not_block_merge():
-    result = evaluate(
+    result = _eval(
         reviews=[{"user": CODEX_USER, "commit_id": HEAD_SHA}],
         file_comments=[
             {
@@ -221,10 +187,7 @@ def test_resolved_file_comment_does_not_block_merge():
                 "body": "Please fix this.",
             }
         ],
-        issue_comments=[],
-        reactions=[],
         head_sha=HEAD_SHA,
-        since=SINCE,
         resolved_comment_ids={"3820325517"},
     )
 
@@ -235,16 +198,12 @@ def test_resolved_file_comment_does_not_block_merge():
 
 
 def test_review_is_filtered_by_head_sha():
-    result = evaluate(
+    result = _eval(
         reviews=[
             {"user": CODEX_USER, "commit_id": "old"},
             {"user": CODEX_USER, "commit_id": HEAD_SHA},
         ],
-        file_comments=[],
-        issue_comments=[],
-        reactions=[],
         head_sha=HEAD_SHA,
-        since=SINCE,
     )
 
     assert result["review_count"] == 1
@@ -253,20 +212,8 @@ def test_review_is_filtered_by_head_sha():
 
 
 def test_disconnect_comment_sets_disconnected_without_terminal():
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": (
-                    "To use Codex here, create a Codex account and connect to github"
-                ),
-            }
-        ],
-        reactions=[],
-        head_sha=HEAD_SHA,
+    result = _eval(
+        issue_comments=[_issue_comment(DISCONNECT_BODY, created_at=AFTER_SINCE)],
         since=SINCE,
     )
 
@@ -278,18 +225,10 @@ def test_disconnect_comment_sets_disconnected_without_terminal():
 
 
 def test_disconnect_comment_before_since_is_ignored():
-    result = evaluate(
-        reviews=[],
-        file_comments=[],
+    result = _eval(
         issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:00:00Z",
-                "body": "To use Codex here, create a Codex account and connect to github",
-            }
+            _issue_comment(DISCONNECT_BODY, created_at="2026-05-31T08:00:00Z")
         ],
-        reactions=[],
-        head_sha=HEAD_SHA,
         since=SINCE,
     )
 
@@ -299,23 +238,11 @@ def test_disconnect_comment_before_since_is_ignored():
 
 
 def test_findings_win_over_disconnect():
-    result = evaluate(
-        reviews=[],
+    result = _eval(
         file_comments=[
-            {
-                "user": CODEX_USER,
-                "commit_id": HEAD_SHA,
-                "body": "Please fix this.",
-            }
+            {"user": CODEX_USER, "commit_id": HEAD_SHA, "body": "Please fix this."}
         ],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": "To use Codex here, create a Codex account and connect to github",
-            }
-        ],
-        reactions=[],
+        issue_comments=[_issue_comment(DISCONNECT_BODY, created_at=AFTER_SINCE)],
         head_sha=HEAD_SHA,
         since=SINCE,
     )
@@ -336,14 +263,7 @@ def _carried_finding() -> dict:
 
 
 def test_carried_finding_alone_waits_for_current_head_review():
-    result = evaluate(
-        reviews=[],
-        file_comments=[_carried_finding()],
-        issue_comments=[],
-        reactions=[],
-        head_sha=HEAD_SHA,
-        since=SINCE,
-    )
+    result = _eval(file_comments=[_carried_finding()], head_sha=HEAD_SHA)
 
     assert result["carried_finding_count"] == 1
     assert result["review_complete"] is False
@@ -354,20 +274,15 @@ def test_carried_finding_alone_waits_for_current_head_review():
 
 
 def test_carried_finding_is_ignored_after_current_head_no_issue_comment():
-    result = evaluate(
-        reviews=[],
+    result = _eval(
         file_comments=[_carried_finding()],
         issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": (
-                    "<!-- codex-review-receipt:v1 -->\n\n"
-                    "Codex Review: Didn't find any major issues. Hooray!"
-                ),
-            }
+            _issue_comment(
+                "<!-- codex-review-receipt:v1 -->\n\n"
+                "Codex Review: Didn't find any major issues. Hooray!",
+                created_at=AFTER_SINCE,
+            )
         ],
-        reactions=[],
         head_sha=HEAD_SHA,
         since=SINCE,
     )
@@ -395,17 +310,9 @@ def test_carried_finding_is_ignored_after_current_head_no_issue_comment():
     ],
 )
 def test_current_head_finding_wins_over_no_issue_comment(finding, body):
-    result = evaluate(
-        reviews=[],
+    result = _eval(
         file_comments=[finding],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": body,
-            }
-        ],
-        reactions=[],
+        issue_comments=[_issue_comment(body, created_at=AFTER_SINCE)],
         head_sha=HEAD_SHA,
         since=SINCE,
     )
@@ -418,17 +325,9 @@ def test_current_head_finding_wins_over_no_issue_comment(finding, body):
 
 
 def test_carried_finding_with_disconnect_still_stops_as_findings():
-    result = evaluate(
-        reviews=[],
+    result = _eval(
         file_comments=[_carried_finding()],
-        issue_comments=[
-            {
-                "user": CODEX_USER,
-                "created_at": "2026-05-31T08:47:49Z",
-                "body": "To use Codex here, create a Codex account and connect to github",
-            }
-        ],
-        reactions=[],
+        issue_comments=[_issue_comment(DISCONNECT_BODY, created_at=AFTER_SINCE)],
         head_sha=HEAD_SHA,
         since=SINCE,
     )

@@ -1,9 +1,10 @@
+from types import SimpleNamespace
+
 import pytest
 
 from ms_data.gh.pr_payload import source_run_id_from_body
 from ms_data.gh.review.argtypes import (
     GITHUB_ACTIONS_BOT,
-    ReviewDeps,
     _bool_text,
     _int_or_none,
     _positive_int,
@@ -26,6 +27,21 @@ from ms_data.gh.review.auto_review_resume import _merge_and_notify
 from ms_data.gh.review.auto_review_wait import build_auto_review_report
 from ms_data.gh.review.review_threads import fetch_resolved_review_comment_ids
 
+from auto_review_helpers import (
+    HEAD_REF,
+    HEAD_SHA,
+    PAT_LOGIN,
+    REPO,
+    auto_update_pr,
+    bot_comment,
+    make_deps,
+    pr_view_json,
+    review_thread_node,
+    review_threads_payload,
+    stop_comment,
+    thread_comments_payload,
+)
+
 
 def test_jst_report_date_uses_workflow_run_created_at():
     assert jst_report_date("2026-05-31T09:05:00Z") == "20260531"
@@ -41,20 +57,18 @@ def test_jst_report_date_naive_datetime_treated_as_utc():
 def test_resolve_target_pr_prefers_source_run_id_marker():
     result = resolve_target_pr(
         pulls=[
-            {
-                "number": 97,
-                "created_at": "2026-05-31T09:10:00Z",
-                "user": {"login": "github-actions[bot]"},
-                "head": {"ref": "data/auto-update-20260531", "sha": "abc"},
-                "body": "source_run_id:26709410162",
-            },
-            {
-                "number": 96,
-                "created_at": "2026-05-31T09:00:00Z",
-                "user": {"login": "github-actions[bot]"},
-                "head": {"ref": "data/auto-update-20260531", "sha": "old"},
-                "body": "",
-            },
+            auto_update_pr(
+                number=97,
+                created_at="2026-05-31T09:10:00Z",
+                head_sha="abc",
+                body="source_run_id:26709410162",
+            ),
+            auto_update_pr(
+                number=96,
+                created_at="2026-05-31T09:00:00Z",
+                head_sha="old",
+                body="",
+            ),
         ],
         run_id="26709410162",
         run_created_at="2026-05-31T09:00:25Z",
@@ -68,13 +82,12 @@ def test_resolve_target_pr_prefers_source_run_id_marker():
 def test_resolve_target_pr_uses_legacy_exact_branch_only_without_marker():
     result = resolve_target_pr(
         pulls=[
-            {
-                "number": 98,
-                "created_at": "2026-05-31T09:10:00Z",
-                "user": {"login": "github-actions[bot]"},
-                "head": {"ref": "data/auto-update-20260531", "sha": "abc"},
-                "body": "",
-            }
+            auto_update_pr(
+                number=98,
+                created_at="2026-05-31T09:10:00Z",
+                head_sha="abc",
+                body="",
+            )
         ],
         run_id="1",
         run_created_at="2026-05-31T09:00:25Z",
@@ -97,25 +110,15 @@ def test_resolve_target_pr_skips_when_no_match():
 
 
 def test_comment_markers_and_latest_bot_comment():
-    marker = review_marker("abc123")
+    marker = review_marker(HEAD_SHA)
     comments = [
-        {
-            "id": 1,
-            "created_at": "2026-05-31T09:00:00Z",
-            "user": {"login": "github-actions[bot]"},
-            "body": marker,
-        },
-        {
-            "id": 2,
-            "created_at": "2026-05-31T09:01:00Z",
-            "user": {"login": "github-actions[bot]"},
-            "body": marker,
-        },
+        bot_comment(marker, comment_id=1, created_at="2026-05-31T09:00:00Z"),
+        bot_comment(marker, comment_id=2, created_at="2026-05-31T09:01:00Z"),
     ]
 
-    assert retry_marker(2, "abc123") == "<!-- auto-review retry:2 head_sha:abc123 -->"
+    assert retry_marker(2, HEAD_SHA) == "<!-- auto-review retry:2 head_sha:abc123 -->"
     assert (
-        stop_marker("codex_no_response", "123", "abc123")
+        stop_marker("codex_no_response", "123", HEAD_SHA)
         == "<!-- auto-review-stop reason:codex_no_response run_id:123 head_sha:abc123 -->"
     )
     assert find_latest_bot_comment(comments, marker, {GITHUB_ACTIONS_BOT})["id"] == 2
@@ -128,25 +131,24 @@ def test_find_latest_bot_comment_returns_none_without_match():
 
 
 def test_find_latest_bot_comment_allows_pat_login_and_rejects_others():
-    marker = review_marker("abc123")
-    pat_login = "codex-trigger-user"
+    marker = review_marker(HEAD_SHA)
     comments = [
-        {
-            "id": 1,
-            "created_at": "2026-05-31T09:00:00Z",
-            "user": {"login": "someone-else"},
-            "body": marker,
-        },
-        {
-            "id": 2,
-            "created_at": "2026-05-31T09:01:00Z",
-            "user": {"login": pat_login},
-            "body": marker,
-        },
+        bot_comment(
+            marker,
+            comment_id=1,
+            login="someone-else",
+            created_at="2026-05-31T09:00:00Z",
+        ),
+        bot_comment(
+            marker,
+            comment_id=2,
+            login=PAT_LOGIN,
+            created_at="2026-05-31T09:01:00Z",
+        ),
     ]
 
     assert (
-        find_latest_bot_comment(comments, marker, {GITHUB_ACTIONS_BOT, pat_login})["id"]
+        find_latest_bot_comment(comments, marker, {GITHUB_ACTIONS_BOT, PAT_LOGIN})["id"]
         == 2
     )
     assert find_latest_bot_comment(comments, marker, {GITHUB_ACTIONS_BOT}) is None
@@ -170,8 +172,8 @@ def _report_args(**overrides):
         "report_date": "20260531",
         "run_id": "26709621743",
         "pr_number": "97",
-        "head_ref": "data/auto-update-20260531",
-        "head_sha": "abc123",
+        "head_ref": HEAD_REF,
+        "head_sha": HEAD_SHA,
         "merge_ok": "true",
         "merged": "",
         "merge_outcome": "",
@@ -190,142 +192,119 @@ def _report_args(**overrides):
         "first_trigger_created_at": "2026-05-31T10:00:00Z",
     }
     values.update(overrides)
-    return type("Args", (), values)()
+    return SimpleNamespace(**values)
 
 
-def test_build_auto_review_report_records_no_response_stop():
-    report = build_auto_review_report(
-        _report_args(
-            merge_ok="false",
-            merge_outcome="skipped",
-            stop_reason="no_response",
-            review_complete="false",
-            responded="false",
-            attempts_used="3",
-            response_attempt="",
-            response_seconds="",
-            trigger_comment_ids="10,11,12",
-        )
+@pytest.mark.parametrize(
+    ("overrides", "expected_top", "expected_review"),
+    [
+        pytest.param(
+            {
+                "merge_ok": "false",
+                "merge_outcome": "skipped",
+                "stop_reason": "no_response",
+                "review_complete": "false",
+                "responded": "false",
+                "attempts_used": "3",
+                "response_attempt": "",
+                "response_seconds": "",
+                "trigger_comment_ids": "10,11,12",
+            },
+            {
+                "schema_version": "1",
+                "status": "stopped",
+                "stop_reason": "no_response",
+            },
+            {
+                "responded": False,
+                "attempts_used": 3,
+                "trigger_comment_ids": ["10", "11", "12"],
+            },
+            id="no-response-stop",
+        ),
+        pytest.param(
+            {
+                "merge_ok": "false",
+                "stop_reason": "disconnected",
+                "trigger_comment_ids": "",
+                "first_trigger_created_at": "2026-05-31T09:10:00Z",
+                "responded": "false",
+                "review_complete": "false",
+            },
+            {"status": "stopped", "stop_reason": "disconnected"},
+            {
+                "trigger_comment_ids": [],
+                "first_trigger_created_at": "2026-05-31T09:10:00Z",
+            },
+            id="empty-trigger-comment-ids",
+        ),
+        pytest.param(
+            {"merge_outcome": "failure"},
+            {
+                "status": "merge_failed",
+                "stop_reason": "merge_failed",
+                "merge_ok": True,
+                "merged": False,
+                "merge_outcome": "failure",
+            },
+            {},
+            id="merge-failure",
+        ),
+        # merged の場合は入力の stop_reason によらず none になる
+        pytest.param(
+            {"merged": "true", "merge_outcome": "success", "stop_reason": "findings"},
+            {"status": "merged", "stop_reason": "none", "merged": True},
+            {},
+            id="merged-overrides-stop-reason",
+        ),
+        pytest.param(
+            {},
+            {
+                "status": "merge_ready",
+                "stop_reason": "none",
+                "merge_ok": True,
+                "merged": False,
+            },
+            {},
+            id="merge-ready",
+        ),
+    ],
+)
+def test_build_auto_review_report(overrides, expected_top, expected_review):
+    report = build_auto_review_report(_report_args(**overrides))
+
+    for key, value in expected_top.items():
+        assert report[key] == value
+    for key, value in expected_review.items():
+        assert report["review"][key] == value
+
+
+def _select_candidates(pulls, comments_by_pr, *, max_candidates: int = 5):
+    return select_resume_candidates(
+        pulls=pulls,
+        comments_by_pr=comments_by_pr,
+        repo=REPO,
+        max_candidates=max_candidates,
     )
-
-    assert report["schema_version"] == "1"
-    assert report["status"] == "stopped"
-    assert report["stop_reason"] == "no_response"
-    assert report["review"]["responded"] is False
-    assert report["review"]["attempts_used"] == 3
-    assert report["review"]["trigger_comment_ids"] == ["10", "11", "12"]
-
-
-def test_build_auto_review_report_allows_empty_trigger_comment_ids():
-    report = build_auto_review_report(
-        _report_args(
-            merge_ok="false",
-            stop_reason="disconnected",
-            trigger_comment_ids="",
-            first_trigger_created_at="2026-05-31T09:10:00Z",
-            responded="false",
-            review_complete="false",
-        )
-    )
-
-    assert report["status"] == "stopped"
-    assert report["stop_reason"] == "disconnected"
-    assert report["review"]["trigger_comment_ids"] == []
-    assert report["review"]["first_trigger_created_at"] == "2026-05-31T09:10:00Z"
-
-
-def test_build_auto_review_report_records_merge_failure():
-    report = build_auto_review_report(_report_args(merge_outcome="failure"))
-
-    assert report["status"] == "merge_failed"
-    assert report["stop_reason"] == "merge_failed"
-    assert report["merge_ok"] is True
-    assert report["merged"] is False
-    assert report["merge_outcome"] == "failure"
-
-
-def test_build_auto_review_report_records_merged():
-    report = build_auto_review_report(
-        _report_args(merged="true", merge_outcome="success", stop_reason="findings")
-    )
-
-    assert report["status"] == "merged"
-    # merged の場合は入力の stop_reason によらず none になる
-    assert report["stop_reason"] == "none"
-    assert report["merged"] is True
-
-
-def test_build_auto_review_report_records_merge_ready():
-    report = build_auto_review_report(_report_args())
-
-    assert report["status"] == "merge_ready"
-    assert report["stop_reason"] == "none"
-    assert report["merge_ok"] is True
-    assert report["merged"] is False
-
-
-def _auto_update_pr(
-    *,
-    number: int,
-    report_date: str,
-    head_sha: str,
-    body: str = "source_run_id:111",
-    login: str = "github-actions[bot]",
-    base_ref: str = "main",
-    repo: str = "owner/repo",
-) -> dict:
-    return {
-        "number": number,
-        "created_at": f"2026-05-{report_date[-2:]}T09:00:00Z",
-        "user": {"login": login},
-        "base": {"ref": base_ref},
-        "head": {
-            "ref": f"data/auto-update-{report_date}",
-            "sha": head_sha,
-            "repo": {"full_name": repo},
-        },
-        "body": body,
-    }
-
-
-def _stop_comment(
-    reason: str,
-    head_sha: str,
-    run_id: str = "99",
-    *,
-    login: str = "github-actions[bot]",
-    created_at: str = "2026-05-31T12:00:00Z",
-) -> dict:
-    return {
-        "id": 1,
-        "created_at": created_at,
-        "user": {"login": login},
-        "body": f"stopped\n\n{stop_marker(reason, run_id, head_sha)}",
-    }
 
 
 def test_select_resume_candidates_filters_reason_and_head_sha():
     pulls = [
-        _auto_update_pr(number=10, report_date="20260530", head_sha="sha10"),
-        _auto_update_pr(number=11, report_date="20260531", head_sha="sha11"),
-        _auto_update_pr(number=12, report_date="20260601", head_sha="sha12"),
-        _auto_update_pr(number=13, report_date="20260602", head_sha="sha13"),
-        _auto_update_pr(number=14, report_date="20260529", head_sha="sha14"),
+        auto_update_pr(number=10, report_date="20260530", head_sha="sha10"),
+        auto_update_pr(number=11, report_date="20260531", head_sha="sha11"),
+        auto_update_pr(number=12, report_date="20260601", head_sha="sha12"),
+        auto_update_pr(number=13, report_date="20260602", head_sha="sha13"),
+        auto_update_pr(number=14, report_date="20260529", head_sha="sha14"),
     ]
     comments_by_pr = {
-        "10": [_stop_comment("codex_no_response", "sha10")],
-        "11": [_stop_comment("codex_findings", "sha11")],  # findings は除外
-        "12": [_stop_comment("codex_disconnected", "old-sha")],  # head_sha 不一致
-        "13": [_stop_comment("codex_disconnected", "sha13")],
-        "14": [_stop_comment("ci_approval_timeout", "sha14")],
+        "10": [stop_comment("codex_no_response", "sha10")],
+        "11": [stop_comment("codex_findings", "sha11")],  # findings は除外
+        "12": [stop_comment("codex_disconnected", "old-sha")],  # head_sha 不一致
+        "13": [stop_comment("codex_disconnected", "sha13")],
+        "14": [stop_comment("ci_approval_timeout", "sha14")],
     }
 
-    selected = select_resume_candidates(
-        pulls=pulls,
-        comments_by_pr=comments_by_pr,
-        repo="owner/repo",
-        max_candidates=5,
-    )
+    selected = _select_candidates(pulls, comments_by_pr)
 
     assert [item["pr_number"] for item in selected] == ["13", "10", "14"]
     assert selected[0]["stop_reason"] == "codex_disconnected"
@@ -335,68 +314,40 @@ def test_select_resume_candidates_filters_reason_and_head_sha():
 
 def test_select_resume_candidates_rejects_third_party_stop_marker():
     pulls = [
-        _auto_update_pr(number=20, report_date="20260531", head_sha="sha20"),
-        _auto_update_pr(number=21, report_date="20260601", head_sha="sha21"),
+        auto_update_pr(number=20, report_date="20260531", head_sha="sha20"),
+        auto_update_pr(number=21, report_date="20260601", head_sha="sha21"),
     ]
     comments_by_pr = {
-        "20": [
-            _stop_comment(
-                "codex_no_response",
-                "sha20",
-                login="attacker",
-            )
-        ],
-        "21": [_stop_comment("codex_disconnected", "sha21")],
+        "20": [stop_comment("codex_no_response", "sha20", login="attacker")],
+        "21": [stop_comment("codex_disconnected", "sha21")],
     }
 
-    selected = select_resume_candidates(
-        pulls=pulls,
-        comments_by_pr=comments_by_pr,
-        repo="owner/repo",
-        max_candidates=5,
-    )
+    selected = _select_candidates(pulls, comments_by_pr)
 
     assert [item["pr_number"] for item in selected] == ["21"]
 
 
 def test_select_resume_candidates_uses_latest_stop_marker_only():
     pulls = [
-        _auto_update_pr(number=30, report_date="20260531", head_sha="sha30"),
-        _auto_update_pr(number=31, report_date="20260601", head_sha="sha31"),
+        auto_update_pr(number=30, report_date="20260531", head_sha="sha30"),
+        auto_update_pr(number=31, report_date="20260601", head_sha="sha31"),
     ]
     comments_by_pr = {
         "30": [
-            _stop_comment(
-                "codex_no_response",
-                "sha30",
-                created_at="2026-05-31T10:00:00Z",
+            stop_comment(
+                "codex_no_response", "sha30", created_at="2026-05-31T10:00:00Z"
             ),
-            _stop_comment(
-                "codex_findings",
-                "sha30",
-                created_at="2026-05-31T12:00:00Z",
-            ),
+            stop_comment("codex_findings", "sha30", created_at="2026-05-31T12:00:00Z"),
         ],
         "31": [
-            _stop_comment(
-                "codex_findings",
-                "sha31",
-                created_at="2026-06-01T09:00:00Z",
-            ),
-            _stop_comment(
-                "codex_disconnected",
-                "sha31",
-                created_at="2026-06-01T11:00:00Z",
+            stop_comment("codex_findings", "sha31", created_at="2026-06-01T09:00:00Z"),
+            stop_comment(
+                "codex_disconnected", "sha31", created_at="2026-06-01T11:00:00Z"
             ),
         ],
     }
 
-    selected = select_resume_candidates(
-        pulls=pulls,
-        comments_by_pr=comments_by_pr,
-        repo="owner/repo",
-        max_candidates=5,
-    )
+    selected = _select_candidates(pulls, comments_by_pr)
 
     # 30: 最新が findings → 除外 / 31: 最新が disconnected → 採用
     assert [item["pr_number"] for item in selected] == ["31"]
@@ -405,53 +356,29 @@ def test_select_resume_candidates_uses_latest_stop_marker_only():
 
 def test_select_resume_candidates_orders_desc_and_respects_limit():
     pulls = [
-        _auto_update_pr(number=1, report_date="20260528", head_sha="a"),
-        _auto_update_pr(number=2, report_date="20260530", head_sha="b"),
-        _auto_update_pr(number=3, report_date="20260529", head_sha="c"),
+        auto_update_pr(number=1, report_date="20260528", head_sha="a"),
+        auto_update_pr(number=2, report_date="20260530", head_sha="b"),
+        auto_update_pr(number=3, report_date="20260529", head_sha="c"),
     ]
     comments_by_pr = {
-        "1": [_stop_comment("codex_no_response", "a")],
-        "2": [_stop_comment("codex_no_response", "b")],
-        "3": [_stop_comment("codex_disconnected", "c")],
+        "1": [stop_comment("codex_no_response", "a")],
+        "2": [stop_comment("codex_no_response", "b")],
+        "3": [stop_comment("codex_disconnected", "c")],
     }
 
-    selected = select_resume_candidates(
-        pulls=pulls,
-        comments_by_pr=comments_by_pr,
-        repo="owner/repo",
-        max_candidates=2,
-    )
+    selected = _select_candidates(pulls, comments_by_pr, max_candidates=2)
 
     assert [item["pr_number"] for item in selected] == ["2", "3"]
     assert [item["report_date"] for item in selected] == ["20260530", "20260529"]
 
 
-def test_merge_and_notify_raises_on_head_sha_mismatch():
-    class _FakeClient:
-        repo = "owner/repo"
-
-        def api_json(self, endpoint, **kwargs):
-            return {
-                "head": {
-                    "ref": "data/auto-update-20260531",
-                    "sha": "new-sha",
-                }
-            }
-
-    deps = ReviewDeps.default()
-    deps = type(deps)(
-        **{
-            **deps.__dict__,
-            "run_gh": lambda _: (
-                '{"state":"OPEN","headRefOid":"new-sha","mergeCommit":null}'
-            ),
-        }
-    )
+def test_merge_and_notify_raises_on_head_sha_mismatch(fake_gh):
+    deps = make_deps(run_gh=lambda _: pr_view_json("OPEN", head_sha="new-sha"))
     with pytest.raises(RuntimeError, match="head_sha_mismatch"):
         _merge_and_notify(
-            client=_FakeClient(),  # type: ignore[arg-type]
+            client=fake_gh,  # type: ignore[arg-type]
             pr_number="97",
-            head_ref="data/auto-update-20260531",
+            head_ref=HEAD_REF,
             evaluated_sha="old-sha",
             source_run_id="111",
             resume_run_id="555",
@@ -502,42 +429,6 @@ def test_latest_force_push_created_at_picks_newest_event():
     assert latest_force_push_created_at([]) == ""
 
 
-def _threads_payload(nodes: list, *, has_next: bool = False, cursor: str | None = None):
-    return {
-        "data": {
-            "repository": {
-                "pullRequest": {
-                    "reviewThreads": {
-                        "pageInfo": {
-                            "hasNextPage": has_next,
-                            "endCursor": cursor,
-                        },
-                        "nodes": nodes,
-                    }
-                }
-            }
-        }
-    }
-
-
-def _comments_payload(
-    nodes: list, *, has_next: bool = False, cursor: str | None = None
-):
-    return {
-        "data": {
-            "node": {
-                "comments": {
-                    "pageInfo": {
-                        "hasNextPage": has_next,
-                        "endCursor": cursor,
-                    },
-                    "nodes": nodes,
-                }
-            }
-        }
-    }
-
-
 def test_fetch_resolved_review_comment_ids_paginates_threads_and_comments():
     queries: list[str] = []
 
@@ -546,49 +437,34 @@ def test_fetch_resolved_review_comment_ids_paginates_threads_and_comments():
         if "reviewThreads" in query:
             if "after:" in query:
                 assert 'after:"thread-cursor"' in query
-                return _threads_payload(
+                return review_threads_payload(
                     [
-                        {
-                            "id": "thread-2",
-                            "isResolved": True,
-                            "comments": {
-                                "pageInfo": {
-                                    "hasNextPage": True,
-                                    "endCursor": "comment-cursor",
-                                },
-                                "nodes": [{"databaseId": 31}],
-                            },
-                        }
+                        review_thread_node(
+                            "thread-2",
+                            [31],
+                            resolved=True,
+                            has_next_comments=True,
+                            comment_cursor="comment-cursor",
+                        )
                     ]
                 )
-            return _threads_payload(
+            return review_threads_payload(
                 [
-                    {
-                        "id": "thread-1",
-                        "isResolved": True,
-                        "comments": {
-                            "pageInfo": {"hasNextPage": False, "endCursor": None},
-                            "nodes": [{"databaseId": 11}, {"databaseId": 12}],
-                        },
-                    },
-                    {
-                        "id": "thread-unresolved",
-                        "isResolved": False,
-                        "comments": {
-                            "pageInfo": {
-                                "hasNextPage": True,
-                                "endCursor": "skip-me",
-                            },
-                            "nodes": [{"databaseId": 21}],
-                        },
-                    },
+                    review_thread_node("thread-1", [11, 12], resolved=True),
+                    review_thread_node(
+                        "thread-unresolved",
+                        [21],
+                        resolved=False,
+                        has_next_comments=True,
+                        comment_cursor="skip-me",
+                    ),
                 ],
                 has_next=True,
                 cursor="thread-cursor",
             )
         assert 'id:"thread-2"' in query
         assert 'after:"comment-cursor"' in query
-        return _comments_payload([{"databaseId": 32}])
+        return thread_comments_payload([32])
 
     assert fetch_resolved_review_comment_ids(
         owner="o",

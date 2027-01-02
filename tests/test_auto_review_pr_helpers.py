@@ -3,7 +3,8 @@
 import pytest
 
 from ms_data.gh.review import auto_review_pr as mod
-from ms_data.gh.review.auto_review_markers import stop_marker
+
+from auto_review_helpers import auto_update_pr, codex_finding, stop_comment
 
 SHA = "a" * 40
 
@@ -26,16 +27,16 @@ def test_extract_commit_committer_date_returns_empty_for_malformed(payload):
 
 
 def test_extract_codex_findings_keeps_url_only_when_string():
-    base = {
-        "path": "a.py",
-        "line": "bad",
-        "body": "x",
-        "user": {"login": "chatgpt-codex-connector[bot]"},
-        "commit_id": SHA,
-    }
-    with_url = {**base, "id": 1, "html_url": "https://example.test/c/1"}
-    bad_url = {**base, "id": 2, "html_url": 123}
-    resolved = {**base, "id": 3}
+    with_url = codex_finding(
+        SHA,
+        id=1,
+        path="a.py",
+        line="bad",
+        body="x",
+        html_url="https://example.test/c/1",
+    )
+    bad_url = codex_finding(SHA, id=2, path="a.py", line="bad", body="x", html_url=123)
+    resolved = codex_finding(SHA, id=3, path="a.py", line="bad", body="x")
     findings = mod.extract_codex_findings([with_url, bad_url, resolved], SHA, {"3"})
     assert findings == [
         {"path": "a.py", "line": None, "body": "x", "url": "https://example.test/c/1"},
@@ -44,28 +45,15 @@ def test_extract_codex_findings_keeps_url_only_when_string():
 
 
 def _pr(**overrides):
-    pr = {
+    defaults = {
         "number": 1,
-        "created_at": "2026-05-31T00:00:00Z",
-        "user": {"login": "github-actions[bot]"},
-        "base": {"ref": "main"},
-        "head": {
-            "ref": "data/auto-update-20260531",
-            "sha": SHA,
-            "repo": {"full_name": "o/r"},
-        },
+        "head_sha": SHA,
+        "repo": "o/r",
         "body": "",
+        "created_at": "2026-05-31T00:00:00Z",
     }
-    pr.update(overrides)
-    return pr
-
-
-def _stop_comment(sha=SHA, reason="codex_no_response"):
-    return {
-        "user": {"login": "github-actions[bot]"},
-        "body": stop_marker(reason, "9", sha),
-        "created_at": "2026-05-31T01:00:00Z",
-    }
+    defaults.update(overrides)
+    return auto_update_pr(**defaults)
 
 
 def _select(pr, comments):
@@ -75,37 +63,26 @@ def _select(pr, comments):
 
 
 def test_select_resume_candidates_accepts_baseline_case():
-    assert len(_select(_pr(), [_stop_comment()])) == 1
+    assert len(_select(_pr(), [stop_comment("codex_no_response", SHA)])) == 1
 
 
 @pytest.mark.parametrize(
     "pr",
     [
-        _pr(user={"login": "someone"}),
-        _pr(head={"ref": "claude/x", "sha": SHA, "repo": {"full_name": "o/r"}}),
-        _pr(base={"ref": "develop"}),
-        _pr(
-            head={
-                "ref": "data/auto-update-20260531",
-                "sha": SHA,
-                "repo": {"full_name": "fork/r"},
-            }
-        ),
+        _pr(login="someone"),
+        _pr(head_ref="claude/x"),
+        _pr(base_ref="develop"),
+        _pr(repo="fork/r"),
         _pr(number=None),
-        _pr(
-            head={
-                "ref": "data/auto-update-x",
-                "sha": SHA,
-                "repo": {"full_name": "o/r"},
-            }
-        ),
+        _pr(head_ref="data/auto-update-x"),
     ],
 )
 def test_select_resume_candidates_rejects_ineligible_pr(pr):
-    assert _select(pr, [_stop_comment()]) == []
+    assert _select(pr, [stop_comment("codex_no_response", SHA)]) == []
 
 
 def test_select_resume_candidates_ignores_unusable_comments():
-    other_author = {**_stop_comment(), "user": {"login": "x"}}
-    no_marker = {**_stop_comment(), "body": "hello"}
-    assert _select(_pr(), [other_author, no_marker, _stop_comment("b" * 40)]) == []
+    other_author = stop_comment("codex_no_response", SHA, login="x")
+    no_marker = {**stop_comment("codex_no_response", SHA), "body": "hello"}
+    wrong_sha = stop_comment("codex_no_response", "b" * 40)
+    assert _select(_pr(), [other_author, no_marker, wrong_sha]) == []

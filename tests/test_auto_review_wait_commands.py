@@ -16,8 +16,7 @@ from auto_review_helpers import (
 
 
 def _wait_argv(
-    out,
-    summary,
+    tmp_path,
     *,
     max_attempts="2",
     settle="0",
@@ -48,9 +47,9 @@ def _wait_argv(
         "--settle-seconds",
         settle,
         "--github-output",
-        str(out),
+        str(tmp_path / "out.txt"),
         "--step-summary",
-        str(summary),
+        str(tmp_path / "summary.md"),
     ]
 
 
@@ -59,13 +58,11 @@ def test_cmd_wait_for_review_posts_review_marker_and_responds_on_attempt_1(
 ):
     """attempt 1 で review_marker 付き投稿→初回試行内で応答検知する。"""
     calls, collect = script_metrics([metrics(review_complete=True, terminal_count=1)])
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
 
-    rc = run_main(_wait_argv(out, summary), fake_gh, fake_time, collect_metrics=collect)
+    rc = run_main(_wait_argv(tmp_path), fake_gh, fake_time, collect_metrics=collect)
 
     assert rc == 0
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["responded"] == "true"
     assert outputs["disconnected"] == "false"
     assert outputs["response_attempt"] == "1"
@@ -77,7 +74,7 @@ def test_cmd_wait_for_review_posts_review_marker_and_responds_on_attempt_1(
     assert "@codex review" in fake_gh.posted_comments[0][1]
     assert calls[0]["since"] == BASELINE
     assert fake_time.sleeps == []
-    assert "- responded: true" in summary.read_text(encoding="utf-8")
+    assert "- responded: true" in (tmp_path / "summary.md").read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(
@@ -97,14 +94,8 @@ def test_cmd_wait_for_review_posts_from_attempt_1(
 ):
     """PAT の有無に応じた名義で初回の依頼と再試行を投稿する。"""
     calls, collect = script_metrics(
-        [
-            metrics(),
-            metrics(),
-            metrics(review_complete=True, terminal_count=1),
-        ],
+        [metrics(), metrics(), metrics(review_complete=True, terminal_count=1)]
     )
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
     ensure_calls: list[dict] = []
     real_ensure = auto_review_merge.ensure_review_comment
 
@@ -114,8 +105,7 @@ def test_cmd_wait_for_review_posts_from_attempt_1(
 
     rc = run_main(
         _wait_argv(
-            out,
-            summary,
+            tmp_path,
             max_attempts="3",
             pat_available=pat_available,
             pat_login=pat_login,
@@ -127,7 +117,7 @@ def test_cmd_wait_for_review_posts_from_attempt_1(
     )
 
     assert rc == 0
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["responded"] == "true"
     assert outputs["response_attempt"] == "2"
     assert outputs["attempts_used"] == "2"
@@ -151,18 +141,16 @@ def test_cmd_wait_for_review_empty_pat_login_posts_bot_comment(
 ):
     """pat_available=true でも pat_login 空なら bot 名義で投稿する。"""
     _, collect = script_metrics([metrics()])
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
 
     rc = run_main(
-        _wait_argv(out, summary, max_attempts="2", pat_available="true", pat_login=""),
+        _wait_argv(tmp_path, max_attempts="2", pat_available="true", pat_login=""),
         fake_gh,
         fake_time,
         collect_metrics=collect,
     )
 
     assert rc == 0
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["responded"] == "false"
     assert outputs["trigger_comment_ids"] == "1000,1001"
     assert len(fake_gh.posted_comments) == 2
@@ -176,18 +164,16 @@ def test_cmd_wait_for_review_disconnect_aborts_early(
     calls, collect = script_metrics(
         [metrics(disconnect_count=1, stop_reason="disconnected")]
     )
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
 
     rc = run_main(
-        _wait_argv(out, summary, max_attempts="3"),
+        _wait_argv(tmp_path, max_attempts="3"),
         fake_gh,
         fake_time,
         collect_metrics=collect,
     )
 
     assert rc == 0
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["responded"] == "false"
     assert outputs["disconnected"] == "true"
     assert outputs["attempts_used"] == "1"
@@ -201,18 +187,16 @@ def test_cmd_wait_for_review_times_out_all_attempts(
     fake_gh, fake_time, read_github_output, tmp_path
 ):
     calls, collect = script_metrics([metrics()])
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
 
     rc = run_main(
-        _wait_argv(out, summary, max_attempts="2"),
+        _wait_argv(tmp_path, max_attempts="2"),
         fake_gh,
         fake_time,
         collect_metrics=collect,
     )
 
     assert rc == 0
-    outputs = read_github_output(out)
+    outputs = read_github_output(tmp_path / "out.txt")
     assert outputs["responded"] == "false"
     assert outputs["disconnected"] == "false"
     assert outputs["attempts_used"] == "2"
@@ -221,44 +205,30 @@ def test_cmd_wait_for_review_times_out_all_attempts(
     assert review_marker(HEAD_SHA) in fake_gh.posted_comments[0][1]
     assert retry_marker(2, HEAD_SHA) in fake_gh.posted_comments[1][1]
     assert len(calls) == 4
-    assert "- responded: false" in summary.read_text(encoding="utf-8")
+    assert "- responded: false" in (tmp_path / "summary.md").read_text(encoding="utf-8")
 
 
-def test_cmd_wait_for_review_settle_sleep(
-    fake_gh, fake_time, read_github_output, tmp_path
+@pytest.mark.parametrize(
+    ("settle", "expected"),
+    [
+        pytest.param("45", 45, id="explicit-settle"),
+        pytest.param("invalid", 60, id="invalid-uses-default"),
+    ],
+)
+def test_cmd_wait_for_review_settle_seconds(
+    fake_gh, fake_time, read_github_output, tmp_path, settle, expected
 ):
     _, collect = script_metrics([metrics(review_complete=True, terminal_count=1)])
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
 
     rc = run_main(
-        _wait_argv(out, summary, settle="45"),
+        _wait_argv(tmp_path, settle=settle),
         fake_gh,
         fake_time,
         collect_metrics=collect,
     )
 
     assert rc == 0
-    assert fake_time.sleeps == [45]
-    outputs = read_github_output(out)
-    assert outputs["settle_seconds"] == "45"
+    assert fake_time.sleeps == [expected]
+    outputs = read_github_output(tmp_path / "out.txt")
+    assert outputs["settle_seconds"] == str(expected)
     assert outputs["trigger_comment_ids"] == "1000"
-
-
-def test_cmd_wait_for_review_invalid_settle_uses_default(
-    fake_gh, fake_time, read_github_output, tmp_path
-):
-    _, collect = script_metrics([metrics(review_complete=True, terminal_count=1)])
-    out = tmp_path / "out.txt"
-    summary = tmp_path / "summary.md"
-
-    rc = run_main(
-        _wait_argv(out, summary, settle="invalid"),
-        fake_gh,
-        fake_time,
-        collect_metrics=collect,
-    )
-
-    assert rc == 0
-    assert fake_time.sleeps == [60]
-    assert read_github_output(out)["settle_seconds"] == "60"

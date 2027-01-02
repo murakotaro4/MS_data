@@ -1,41 +1,44 @@
 """auto_review_merge の merge サブコマンドと CLI エントリの smoke テスト。"""
 
 import json
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
 from ms_data.gh.review import auto_review_merge
-from ms_data.gh.review.argtypes import ReviewDeps
 from ms_data.gh.review.auto_review_merge import build_parser, cmd_merge, main
 from ms_data.gh.review.pr_merge import MergeResult, _latest_head_ci_skip_reason
 
-from auto_review_helpers import successful_ci_runs
+from auto_review_helpers import (
+    HEAD_REF,
+    REPO,
+    ci_run,
+    make_deps,
+    pr_view_json,
+    script_merge_gh,
+)
 from workflow_contract import assert_contains, step_block, workflow_text
 
+HEAD = "head-sha"
+FILTERED_CI = "runs?head_sha=head-sha&event=pull_request&per_page=100"
+UNFILTERED_CI = "runs?per_page=100"
 
-def _view(state: str, *, head_sha: str = "head-sha", merge_sha: str = "") -> str:
-    return json.dumps(
-        {
-            "state": state,
-            "headRefOid": head_sha,
-            "mergeCommit": {"oid": merge_sha} if merge_sha else None,
-        }
-    )
+
+def _view(state: str, *, head_sha: str = HEAD, merge_sha: str = "") -> str:
+    return pr_view_json(state, head_sha=head_sha, merge_sha=merge_sha)
 
 
 def _argv(tmp_path: Path, *extra: str) -> list[str]:
     return [
         "merge",
         "--repo",
-        "owner/repo",
+        REPO,
         "--pr-number",
         "97",
         "--head-ref",
-        "data/auto-update-20260531",
+        HEAD_REF,
         "--head-sha",
-        "head-sha",
+        HEAD,
         "--source-run-id",
         "111",
         "--github-output",
@@ -46,20 +49,9 @@ def _argv(tmp_path: Path, *extra: str) -> list[str]:
     ]
 
 
-def _deps(fake_time, responses, calls, *, fail_on=None):
-    scripted = iter(responses)
-
-    def run_gh(command):
-        calls.append(command)
-        if fail_on is not None and fail_on(command):
-            raise RuntimeError("injected notification failure")
-        if command[1:2] == ["api"] and "/actions/workflows/ci.yml/runs?" in command[2]:
-            return successful_ci_runs("head-sha")
-        if command[1:3] == ["pr", "view"]:
-            return next(scripted)
-        return ""
-
-    return replace(ReviewDeps.default(), clock=fake_time, run_gh=run_gh)
+def _merge_deps(fake_time, responses, *, fail_on=None):
+    calls, run_gh = script_merge_gh(responses, head_sha=HEAD, fail_on=fail_on)
+    return calls, make_deps(fake_time=fake_time, run_gh=run_gh)
 
 
 @pytest.mark.parametrize(
@@ -69,8 +61,7 @@ def _deps(fake_time, responses, calls, *, fail_on=None):
 def test_merge_not_open_contract(
     fake_time, tmp_path, read_github_output, extra, expected_rc
 ):
-    calls = []
-    deps = _deps(fake_time, [_view("CLOSED")], calls)
+    calls, deps = _merge_deps(fake_time, [_view("CLOSED")])
 
     rc = main(_argv(tmp_path, *extra), deps_factory=lambda: deps)
 
@@ -92,18 +83,40 @@ def test_merge_not_open_contract(
 @pytest.mark.parametrize(
     ("responses", "reason", "state", "expected_gets"),
     [
-        ([_view("OPEN", head_sha="changed")], "head_sha_mismatch", "OPEN", 1),
-        (
+        pytest.param(
+            [_view("OPEN", head_sha="changed")],
+            "head_sha_mismatch",
+            "OPEN",
+            1,
+            id="open-head-sha-mismatch",
+        ),
+        pytest.param(
             [_view("OPEN"), _view("OPEN")],
             "not_merged_state",
             "OPEN",
             2,
+            id="open-not-merged-state",
         ),
-        (
+        pytest.param(
             [_view("OPEN"), _view("MERGED")],
             "empty_merge_commit",
             "MERGED",
             2,
+            id="open-empty-merge-commit",
+        ),
+        pytest.param(
+            [_view("MERGED")],
+            "empty_merge_commit",
+            "MERGED",
+            1,
+            id="already-merged-empty-commit",
+        ),
+        pytest.param(
+            [_view("MERGED", head_sha="different-head", merge_sha="merge")],
+            "head_sha_mismatch",
+            "MERGED",
+            1,
+            id="already-merged-head-sha-mismatch",
         ),
     ],
 )
@@ -116,8 +129,7 @@ def test_merge_validation_failures(
     state,
     expected_gets,
 ):
-    calls = []
-    deps = _deps(fake_time, responses, calls)
+    calls, deps = _merge_deps(fake_time, responses)
 
     assert main(_argv(tmp_path), deps_factory=lambda: deps) == 1
 
@@ -130,6 +142,9 @@ def test_merge_validation_failures(
     get_calls = [call for call in calls if call[1:3] == ["pr", "view"]]
     assert len(get_calls) == expected_gets
     assert all(call[-1] == "state,headRefOid,mergeCommit" for call in get_calls)
+    assert not any(call[1:3] == ["workflow", "run"] for call in calls)
+    if expected_gets == 1:
+        assert [call[1:3] for call in calls] == [["pr", "view"]]
     assert f"- reason: {reason}" in (tmp_path / "summary.md").read_text(
         encoding="utf-8"
     )
@@ -138,15 +153,16 @@ def test_merge_validation_failures(
 def test_merge_success_writes_outputs_then_dispatches(
     fake_time, tmp_path, read_github_output
 ):
-    calls = []
-    deps = _deps(fake_time, [_view("OPEN"), _view("MERGED", merge_sha="merge")], calls)
+    calls, deps = _merge_deps(
+        fake_time, [_view("OPEN"), _view("MERGED", merge_sha="merge")]
+    )
 
     assert main(_argv(tmp_path), deps_factory=lambda: deps) == 0
 
     assert read_github_output(tmp_path / "output.txt") == {
         "merged": "true",
         "merge_commit_sha": "merge",
-        "head_ref": "data/auto-update-20260531",
+        "head_ref": HEAD_REF,
         "skip_reason": "",
         "pr_state": "MERGED",
     }
@@ -162,34 +178,25 @@ def test_merge_success_writes_outputs_then_dispatches(
     ]
 
 
-FILTERED_CI = "runs?head_sha=head-sha&event=pull_request&per_page=100"
-UNFILTERED_CI = "runs?per_page=100"
-
-
 def _ci_run(**overrides) -> dict:
-    run = json.loads(successful_ci_runs("head-sha"))[0]
-    run.update(overrides)
-    return run
+    return ci_run(HEAD, **overrides)
 
 
-def _fallback_deps(fake_time, unfiltered: str, calls: list):
-    """絞り込み付き一覧が空を返し、絞り込みなし一覧だけが run を返す gh。"""
+def _fallback_reason(fake_time, unfiltered: str, calls: list | None = None) -> str:
+    """絞り込み付き一覧が空を返し、絞り込みなし一覧だけが run を返す gh で判定する。"""
+    recorded = [] if calls is None else calls
 
     def run_gh(command):
-        calls.append(command)
+        recorded.append(command)
         if command[1:2] == ["api"]:
             return "[]" if command[2].endswith(FILTERED_CI) else unfiltered
         return ""
 
-    return replace(ReviewDeps.default(), clock=fake_time, run_gh=run_gh)
-
-
-def _fallback_reason(fake_time, unfiltered: str, calls: list | None = None) -> str:
     return _latest_head_ci_skip_reason(
-        repo="owner/repo",
-        head_ref="data/auto-update-20260531",
-        head_sha="head-sha",
-        deps=_fallback_deps(fake_time, unfiltered, [] if calls is None else calls),
+        repo=REPO,
+        head_ref=HEAD_REF,
+        head_sha=HEAD,
+        deps=make_deps(fake_time=fake_time, run_gh=run_gh),
     )
 
 
@@ -246,15 +253,14 @@ def test_ci_fallback_keeps_the_same_gate(fake_time, unfiltered, reason):
 def test_merge_already_merged_dispatches_without_remerging(
     fake_time, tmp_path, read_github_output
 ):
-    calls = []
-    deps = _deps(fake_time, [_view("MERGED", merge_sha="merge")], calls)
+    calls, deps = _merge_deps(fake_time, [_view("MERGED", merge_sha="merge")])
 
     assert main(_argv(tmp_path), deps_factory=lambda: deps) == 0
 
     assert read_github_output(tmp_path / "output.txt") == {
         "merged": "true",
         "merge_commit_sha": "merge",
-        "head_ref": "data/auto-update-20260531",
+        "head_ref": HEAD_REF,
         "skip_reason": "",
         "pr_state": "MERGED",
     }
@@ -265,58 +271,12 @@ def test_merge_already_merged_dispatches_without_remerging(
     assert not any(call[1:3] == ["pr", "merge"] for call in calls)
 
 
-def test_merge_already_merged_without_commit_is_explicit_failure(
-    fake_time, tmp_path, read_github_output
-):
-    calls = []
-    deps = _deps(fake_time, [_view("MERGED")], calls)
-
-    assert main(_argv(tmp_path), deps_factory=lambda: deps) == 1
-
-    assert read_github_output(tmp_path / "output.txt") == {
-        "merged": "false",
-        "skip_reason": "empty_merge_commit",
-        "pr_state": "MERGED",
-    }
-    assert len(calls) == 1
-    assert "- reason: empty_merge_commit" in (tmp_path / "summary.md").read_text(
-        encoding="utf-8"
-    )
-
-
-def test_merge_already_merged_with_different_head_fails_without_notifications(
-    fake_time, tmp_path, read_github_output
-):
-    calls = []
-    deps = _deps(
-        fake_time,
-        [_view("MERGED", head_sha="different-head", merge_sha="merge")],
-        calls,
-    )
-
-    assert main(_argv(tmp_path), deps_factory=lambda: deps) == 1
-
-    assert read_github_output(tmp_path / "output.txt") == {
-        "merged": "false",
-        "skip_reason": "head_sha_mismatch",
-        "pr_state": "MERGED",
-    }
-    assert [call[1:3] for call in calls] == [["pr", "view"]]
-    assert not any(call[1:3] == ["workflow", "run"] for call in calls)
-    assert not any(call[1:2] == ["api"] for call in calls)
-    assert "- reason: head_sha_mismatch" in (tmp_path / "summary.md").read_text(
-        encoding="utf-8"
-    )
-
-
 def test_dispatch_failure_preserves_merged_outputs(
     fake_time, tmp_path, read_github_output
 ):
-    calls = []
-    deps = _deps(
+    _, deps = _merge_deps(
         fake_time,
         [_view("OPEN"), _view("MERGED", merge_sha="merge")],
-        calls,
         fail_on=lambda command: command[1:3] == ["workflow", "run"],
     )
 
@@ -379,10 +339,9 @@ def test_cmd_merge_posts_resume_marker_only_on_ci_approval_timeout(
     monkeypatch.setattr(
         auto_review_merge,
         "merge_pull_request",
-        lambda **_: MergeResult(False, "", "data/auto-update-20260531", reason, "OPEN"),
+        lambda **_: MergeResult(False, "", HEAD_REF, reason, "OPEN"),
     )
-    calls = []
-    deps = _deps(fake_time, [], calls)
+    calls, deps = _merge_deps(fake_time, [])
     args = build_parser().parse_args(_argv(tmp_path, "--run-id", run_id))
 
     assert cmd_merge(args, deps) == 1
@@ -409,15 +368,11 @@ def test_cmd_merge_keeps_failure_when_resume_marker_post_fails(
     monkeypatch.setattr(
         auto_review_merge,
         "merge_pull_request",
-        lambda **_: MergeResult(
-            False, "", "data/auto-update-20260531", "ci_approval_timeout", "OPEN"
-        ),
+        lambda **_: MergeResult(False, "", HEAD_REF, "ci_approval_timeout", "OPEN"),
     )
-    calls = []
-    deps = _deps(
+    _, deps = _merge_deps(
         fake_time,
         [],
-        calls,
         fail_on=lambda c: c[1:2] == ["api"] and "/comments" in c[2],
     )
     args = build_parser().parse_args(_argv(tmp_path, "--run-id", "111"))
@@ -452,7 +407,7 @@ def test_cli_default_factory_resolve_target_pr_smoke(
             [
                 "resolve-target-pr",
                 "--repo",
-                "owner/repo",
+                REPO,
                 "--run-id",
                 "111",
                 "--run-created-at",
