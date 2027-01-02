@@ -182,10 +182,16 @@ def fetch_html(url: str, *, ttl: str, no_network: bool, force: bool) -> str:
     from ms_data.net import browser_rendering
     from ms_data.net.cache_http import CacheConfig, CacheHTTP
     from ms_data.net.client import get_scraper_client
+    from ms_data.scraping.semantic_hash import semantic_sha256
     from ms_data.scraping.text_values import parse_ttl
 
     cfg = CacheConfig(ttl_seconds=parse_ttl(ttl), no_network=no_network, force=force)
-    cache = CacheHTTP(get_scraper_client(), cfg, fallback=browser_rendering.from_env())
+    cache = CacheHTTP(
+        get_scraper_client(),
+        cfg,
+        semantic_hash=semantic_sha256,
+        fallback=browser_rendering.from_env(),
+    )
     text, _meta = cache.get(url)
     return text
 

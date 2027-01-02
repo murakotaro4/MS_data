@@ -4,12 +4,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from ms_data.net.cache_http import (
-    CacheConfig,
-    CacheHTTP,
-    _extract_semantic_text,
-    _semantic_sha256,
-)
+from ms_data.net.cache_http import CacheConfig, CacheHTTP
+from ms_data.scraping.semantic_hash import semantic_sha256
 
 
 def _resp(
@@ -45,7 +41,11 @@ def test_conditional_get_304_updates_meta(tmp_path: Path):
 
     transport = httpx.MockTransport(handler)
     client = httpx.Client(transport=transport, follow_redirects=True)
-    cache = CacheHTTP(client, CacheConfig(root=tmp_path, ttl_seconds=0))
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=semantic_sha256,
+    )
 
     text1, meta1 = cache.get(url)
     assert meta1["http_status"] == 200
@@ -91,7 +91,11 @@ def test_get_recovers_from_non_object_meta(tmp_path: Path):
     client = httpx.Client(
         transport=httpx.MockTransport(lambda request: _resp("<html>new</html>"))
     )
-    cache = CacheHTTP(client, CacheConfig(root=tmp_path, ttl_seconds=3600))
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path, ttl_seconds=3600),
+        semantic_hash=semantic_sha256,
+    )
     html_path, meta_path = cache._paths(url)
     html_path.write_text("<html>old</html>", encoding="utf-8")
     meta_path.write_text("null", encoding="utf-8")
@@ -111,28 +115,43 @@ _NESTED_NOISE = """<div class="plugin-comment"><div id="recent">
 <span>コメント</span></div></div>"""
 
 
-@pytest.mark.parametrize(
-    "noise",
-    [
-        _NESTED_NOISE,
-        '<div id="bbs"><div><span>掲示板</span></div></div>',
-        '<footer class="footer"><ul><li><a>リンク</a></li></ul></footer>',
-    ],
-)
-def test_nested_noise_keeps_semantic_text_and_hash_without_warnings(
-    noise: str, capsys: pytest.CaptureFixture[str]
-) -> None:
-    clean_html = _STATUS_HTML.format(noise="")
-    noisy_html = _STATUS_HTML.format(noise=noise)
-
-    assert _extract_semantic_text(noisy_html) == _extract_semantic_text(clean_html)
-    assert _extract_semantic_text(noisy_html) == "テストMS 機体HP 10000"
-    assert _semantic_sha256(noisy_html) == _semantic_sha256(clean_html)
-    # 修正前の抽出結果から記録したハッシュも維持する。
-    assert _semantic_sha256(noisy_html) == (
-        "4c0afe71b307a50f3f6b4114efa701012872c6cb0e3b6a3723cb58283fd39f64"
+def test_cache_http_requires_callable_semantic_hash(tmp_path: Path) -> None:
+    """semantic_hash を渡し忘れたり呼び出し不能な値を渡した場合に黙って通さない。"""
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: _resp("<html></html>"))
     )
-    assert capsys.readouterr().err == ""
+    with pytest.raises(TypeError, match="semantic_hash"):
+        CacheHTTP(client, CacheConfig(root=tmp_path))  # type: ignore[call-arg]
+    with pytest.raises(TypeError, match="callable"):
+        CacheHTTP(
+            client,
+            CacheConfig(root=tmp_path),
+            semantic_hash=None,  # type: ignore[arg-type]
+        )
+
+
+def test_cache_http_uses_injected_semantic_hash(tmp_path: Path) -> None:
+    """CacheHTTP は渡された semantic_hash 関数だけで本体変化を判定する。"""
+    responses = iter(["v1:alpha", "v1:beta", "v2:beta"])
+    client = httpx.Client(
+        transport=httpx.MockTransport(lambda r: _resp(next(responses)))
+    )
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=lambda text: text.split(":", 1)[0],
+    )
+    url = "https://example.test/custom-hash"
+    _, meta1 = cache.get(url)
+    _, meta2 = cache.get(url)
+    _, meta3 = cache.get(url)
+
+    assert meta1["semantic_sha256"] == "v1"
+    assert meta1["semantic_changed"] is True
+    assert meta2["semantic_sha256"] == "v1"
+    assert meta2["semantic_changed"] is False
+    assert meta3["semantic_sha256"] == "v2"
+    assert meta3["semantic_changed"] is True
 
 
 def test_nested_noise_change_is_ignored_but_content_change_is_detected(
@@ -147,7 +166,11 @@ def test_nested_noise_change_is_ignored_but_content_change_is_detected(
         return _resp(next(responses))
 
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        cache = CacheHTTP(client, CacheConfig(root=tmp_path, ttl_seconds=0))
+        cache = CacheHTTP(
+            client,
+            CacheConfig(root=tmp_path, ttl_seconds=0),
+            semantic_hash=semantic_sha256,
+        )
         url = "https://example.test/nested-noise"
         text1, meta1 = cache.get(url)
         text2, meta2 = cache.get(url)
@@ -204,7 +227,11 @@ def test_semantic_hash_ignores_comments(tmp_path: Path):
 
     transport = httpx.MockTransport(handler)
     client = httpx.Client(transport=transport, follow_redirects=True)
-    cache = CacheHTTP(client, CacheConfig(root=tmp_path, ttl_seconds=0))
+    cache = CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=semantic_sha256,
+    )
 
     # 1st: initial fetch
     text, meta1 = cache.get(url)
@@ -225,31 +252,6 @@ def test_semantic_hash_ignores_comments(tmp_path: Path):
     assert meta3["semantic_sha256"] != meta2["semantic_sha256"]
 
 
-def test_extract_semantic_text_keeps_status_table_when_outer_has_comment_text():
-    html = """
-    <html><head><title>テストMS</title></head>
-    <body>
-      <div id="wiki-body">
-        <nav>目次 コメント欄</nav>
-        <div id="table_hanyou">
-          <table>
-            <thead><tr><th></th><th>LV1</th></tr></thead>
-            <tbody><tr><th>機体HP</th><td>10000</td></tr></tbody>
-          </table>
-        </div>
-        <h2>コメント欄</h2>
-        <div class="plugin-comment">コメントだけが変わる領域</div>
-      </div>
-    </body></html>
-    """
-
-    text = _extract_semantic_text(html)
-
-    assert "機体HP" in text
-    assert "10000" in text
-    assert "コメントだけが変わる領域" not in text
-
-
 # --- get() の各経路（キャッシュ供給・失敗系）---
 
 _URL = "https://example.test/page"
@@ -258,7 +260,11 @@ _BODY = "<html><title>T</title><div id='table_hanyou'><table><tr><th>機体HP</t
 
 def _cache(tmp_path: Path, handler, **cfg) -> CacheHTTP:
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    return CacheHTTP(client, CacheConfig(root=tmp_path, **cfg))
+    return CacheHTTP(
+        client,
+        CacheConfig(root=tmp_path, **cfg),
+        semantic_hash=semantic_sha256,
+    )
 
 
 def test_ttl_hit_serves_cache_without_network(tmp_path: Path):

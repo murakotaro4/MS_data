@@ -5,7 +5,7 @@ atwiki からの取得、機体データの抽出・正規化、別配布デー�
 
 ## 取得
 
-- キャッシュ: `ms_data/net/cache_http.py`（TTL・If-None-Match/If-Modified-Since 対応）。保存先 `cache/html/<slug>.html` + `*.meta.json`。メタが読めない・JSON オブジェクトでない（`null`・配列等）場合は警告を出してキャッシュミスとして扱い、取り直してメタを作り直す。注意: atwiki は ETag/Last-Modified を返さない（2026-06 実測）ため 304 は期待できず、負荷軽減は取得対象の絞り込み（`detect-changed` / `REVALIDATE`）で行う。
+- キャッシュ: `ms_data/net/cache_http.py`（TTL・If-None-Match/If-Modified-Since 対応）。保存先 `cache/html/<slug>.html` + `*.meta.json`。本体変化の判定には `ms_data/scraping/semantic_hash.py` のハッシュ関数を `CacheHTTP(semantic_hash=...)` へ渡す。メタが読めない・JSON オブジェクトでない（`null`・配列等）場合は警告を出してキャッシュミスとして扱い、取り直してメタを作り直す。注意: atwiki は ETag/Last-Modified を返さない（2026-06 実測）ため 304 は期待できず、負荷軽減は取得対象の絞り込み（`detect-changed` / `REVALIDATE`）で行う。
 - レート制限: tasks 既定 2.0 req/sec（`ms_data/scraping/defaults.py` の `DEFAULT_RATE`）、直接CLIは既定1.0 req/sec（`DEFAULT_CLI_RATE`）。atwiki への負荷を考慮し過度な緩和は避ける。待機は実際のネットワーク取得時のみ（キャッシュヒットは待機しない）。2回目以降は `NO_NET=1` でキャッシュのみ利用可。
 - 再試行: 一覧ページ（index）の取得だけ、一過性の失敗（通信例外・HTTP 403/429/5xx）を最大 2 回、10 秒・20 秒空けて再試行する（`defaults.py` の `INDEX_FETCH_RETRIES` / `INDEX_RETRY_WAIT_SECONDS`、実装は `CacheHTTP.get(retries=...)`）。一覧は実行の起点で、Cloudflare の一過性 403 が 1 回出るだけで `data update` 全体が失敗するため。詳細ページは件数が多く負荷が増えるため再試行しない。失敗した試行は `failures` に数える。
 
@@ -30,7 +30,7 @@ MS名の正本（index）・データ構造・必須項目は [AGENTS.md](../AGE
 - 行見出しの軽正規化: 余白圧縮、半角()注記のみ除去（全角（）は保持）。行見出しの照合時に半角の山括弧（`<通常時>`、`<変形時>` など）を全角に揃え、取得元抜粋は原文を残す。FIELD_MAP で正規キーへ、KEY_ALIASES で誤記キー（射撃補則/射撃補生→射撃補正 等）を補正。
 - 環境別の通常スピード: `スピード（地上）＜通常時＞` は必須の `スピード`、`スピード（宇宙）＜通常時＞` は任意の `スピード_宇宙_通常時` に対応させる。ここでの `(地上)`・`(宇宙)` は半角でも保持する。LVごとに表の値を使い、宇宙値から基本値を補完せず、スキルの加算もしない。宇宙値も数値の増減を監査する。行順・表記揺れ・空欄・取得元抜粋は `tests/test_invariants_environment_speed.py` で検証する。
 - 旋回値: `78（盾装備時：75.7）` → 先頭整数（78）を採用。
-- 出撃可否・環境適正: atwiki 固有ID（`label_sortie_*`, `label_env_*`）を最優先で解析。不明時は旋回項目の有無から補完。宇宙専用/地上専用で単一見出しが逆側にある場合は適切側へ寄せ替え。
+- 出撃可否・環境適正: atwiki 固有ID（`label_sortie_*`, `label_env_*`）を最優先で解析。不明時は旋回項目の有無から補完。宇宙専用/地上専用で単一見出しが逆側にある場合は適切側へ寄せ替え（実装: `ms_data/scraping/deployment.py`。補完・寄せ替えは取得時と正規化時の両方で適用）。
 - fullst（強化リスト）: `[{name, level, points?}]`。「MSレベル毎必要強化値」に数値がある行のみ採用。高Lv未掲載は直前Lvで補完（`points: null`）。「強行出撃」は `-`/空欄でも `points: null` で生成。
 - MS名の正規化: `[]`→`［］`、`II/III`→`Ⅱ/Ⅲ`、`Z/ZZ`→`Ζ/ΖΖ`（ガンダム直前のみ）、`Ｖ`→`V`。
 - PC版のみの機体（index未収載）は例外として維持（監査では msData のみとして残る想定）。

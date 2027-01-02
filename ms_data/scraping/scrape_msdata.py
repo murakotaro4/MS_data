@@ -67,6 +67,7 @@ from ms_data.scraping.change_detection import (
 from ms_data.scraping.defaults import INDEX_URL
 from ms_data.scraping.detail_page import parse_details
 from ms_data.scraping.index_page import parse_index
+from ms_data.scraping.semantic_hash import semantic_sha256
 from ms_data.scraping.text_values import parse_iso_datetime, parse_ttl
 
 
@@ -90,7 +91,12 @@ def _build_cache(args: argparse.Namespace, *, rate: float | None = None) -> Cach
     )
     # 直接取得が 403 で終わったときだけ Browser Rendering で取り直す（認証情報が
     # 環境変数に揃っているときのみ有効。未設定なら従来どおり失敗する）
-    return CacheHTTP(get_client(), cfg, fallback=browser_rendering.from_env())
+    return CacheHTTP(
+        get_client(),
+        cfg,
+        semantic_hash=semantic_sha256,
+        fallback=browser_rendering.from_env(),
+    )
 
 
 def _load_index_array(path: Path) -> list[Any] | None:

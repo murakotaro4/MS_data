@@ -271,7 +271,10 @@ def _cache(tmp_path: Path, status: int, fallback: FakeFallback | None) -> CacheH
         transport=httpx.MockTransport(lambda _req: httpx.Response(status, text="x"))
     )
     return CacheHTTP(
-        client, CacheConfig(root=tmp_path, ttl_seconds=0), fallback=fallback
+        client,
+        CacheConfig(root=tmp_path, ttl_seconds=0),
+        semantic_hash=CacheHTTP._sha256_text,
+        fallback=fallback,
     )
 
 
