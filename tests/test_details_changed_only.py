@@ -9,119 +9,75 @@ import ms_data.scraping.scrape_msdata as sm
 from ms_data.core import paths
 from ms_data.net.cache_http import CacheHTTP
 
-from helpers import write_json
+from helpers import make_details_args, make_mock_http_client, read_json, write_json
+
+# Minimal HTML (内容は parse_details では使わない。今回はスタブに置換する)
+_SAMPLE_HTML = """
+<html><head><title>テストMS</title></head>
+<body>
+  <div id="table_hanyou"><table><thead><tr><th></th><th>LV1</th></tr></thead>
+  <tbody><tr><th>機体HP</th><td>10000</td></tr></tbody></table></div>
+  <h2>コメント</h2>
+  <div class="plugin-comment">初期コメント</div>
+</body></html>
+"""
 
 
-def _resp(
-    html: str,
-    etag: str | None = None,
-    last_modified: str | None = None,
-    status: int = 200,
-):
-    headers = {}
-    if etag is not None:
-        headers["ETag"] = etag
-    if last_modified is not None:
-        headers["Last-Modified"] = last_modified
-    return httpx.Response(status_code=status, headers=headers, text=html)
+def _resp(html: str, etag: str) -> httpx.Response:
+    return httpx.Response(status_code=200, headers={"ETag": etag}, text=html)
+
+
+def _stub_details_http(monkeypatch, handler) -> None:
+    client = make_mock_http_client(handler)
+    monkeypatch.setattr(sm, "get_client", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(sm, "parse_details", lambda _text: {1: {"MS名": "Dummy_LV1"}})
 
 
 def test_details_changed_only_skips_when_only_comments(monkeypatch, tmp_path: Path):
     # CacheHTTP の既定 root（cache/html）をリポジトリではなく tmp_path 配下に置く。
     monkeypatch.chdir(tmp_path)
     url = "https://example.test/ms/1"
-    index = [{"name": "Dummy", "url": url, "cost": 300, "属性": "汎用"}]
     idx_path = tmp_path / "index.json"
-    idx_path.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+    write_json(idx_path, [{"name": "Dummy", "url": url, "cost": 300, "属性": "汎用"}])
 
-    # Minimal HTML (内容は parse_details では使わない。今回はスタブに置換する)
-    html_base = """
-    <html><head><title>テストMS</title></head>
-    <body>
-      <div id="table_hanyou"><table><thead><tr><th></th><th>LV1</th></tr></thead>
-      <tbody><tr><th>HP</th><td>10000</td></tr></tbody></table></div>
-      <h2>コメント</h2>
-      <div class="plugin-comment">初期コメント</div>
-    </body></html>
-    """
-    html_only_comment_changed = html_base.replace("初期コメント", "コメント更新")
-    html_status_changed = html_base.replace("10000", "11000")
-
-    calls = {"n": 0}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        calls["n"] += 1
-        if calls["n"] == 1:
-            return _resp(html_base, etag="A")
-        elif calls["n"] == 2:
-            return _resp(html_only_comment_changed, etag="B")
-        else:
-            return _resp(html_status_changed, etag="C")
-
-    # Mock client
-    transport = httpx.MockTransport(handler)
-    client = httpx.Client(transport=transport, follow_redirects=True)
-
-    def fake_get_client(*args, **kwargs):
-        return client
-
-    monkeypatch.setattr(sm, "get_client", fake_get_client)
-
-    # Stub parse_details to avoid HTML-dependent parsing complexity
-    def fake_parse_details(_text: str):
-        return {1: {"MS名": "Dummy_LV1"}}
-
-    monkeypatch.setattr(sm, "parse_details", fake_parse_details)
+    responses = iter(
+        [
+            _resp(_SAMPLE_HTML, "A"),
+            _resp(_SAMPLE_HTML.replace("初期コメント", "コメント更新"), "B"),
+            _resp(_SAMPLE_HTML.replace("10000", "11000"), "C"),
+        ]
+    )
+    _stub_details_http(monkeypatch, lambda _req: next(responses))
 
     out = tmp_path / "details.jsonl"
+    detail_state = tmp_path / "detail_fetch_state.json"
+    args = make_details_args(
+        idx_path, out, detail_fetch_state_out=detail_state, changed_only=True
+    )
 
     # Run 1: initial (should write 1 record)
-    detail_state = tmp_path / "detail_fetch_state.json"
-    args = type(
-        "Args",
-        (),
-        {
-            "input": str(idx_path),
-            "out": str(out),
-            "rate": 100.0,  # effectively no wait
-            "limit": 0,
-            "ttl": "0s",
-            "no_network": False,
-            "force": False,
-            "changed_only": True,
-            "detail_fetch_state_out": str(detail_state),
-        },
-    )()
-    rc1 = sm.cmd_details(args)
-    assert rc1 == 0
+    assert sm.cmd_details(args) == 0
     lines1 = out.read_text(encoding="utf-8").splitlines()
     assert len(lines1) == 1
     assert json.loads(lines1[0])["wiki_url"] == url
 
     # Run 2: only comments changed (should skip -> 0 records in new file)
-    rc2 = sm.cmd_details(args)
-    assert rc2 == 0
+    assert sm.cmd_details(args) == 0
     # File is overwritten each run; when skipped entirely, it will be empty
-    content2 = out.read_text(encoding="utf-8")
-    assert content2.strip() == ""
-    state2 = json.loads(detail_state.read_text(encoding="utf-8"))
+    assert out.read_text(encoding="utf-8").strip() == ""
+    state2 = read_json(detail_state)
     assert state2["items"][url]["http_status"] == 200
     assert state2["items"][url]["semantic_sha256"]
 
     # Run 3: status changed (should write again)
-    rc3 = sm.cmd_details(args)
-    assert rc3 == 0
-    lines3 = out.read_text(encoding="utf-8").splitlines()
-    assert len(lines3) == 1
+    assert sm.cmd_details(args) == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 1
 
 
 def test_cmd_details_records_current_fetch_failure(monkeypatch, tmp_path: Path):
     url = "https://example.test/ms/failed"
     idx_path = tmp_path / "index.json"
-    idx_path.write_text(
-        json.dumps([{"name": "Failed", "url": url, "cost": 300, "属性": "汎用"}]),
-        encoding="utf-8",
-    )
+    write_json(idx_path, [{"name": "Failed", "url": url, "cost": 300, "属性": "汎用"}])
     detail_state = tmp_path / "detail_fetch_state.json"
 
     class FailingCache:
@@ -136,24 +92,11 @@ def test_cmd_details_records_current_fetch_failure(monkeypatch, tmp_path: Path):
     monkeypatch.setattr(sm, "get_client", lambda *_args, **_kwargs: object())
     monkeypatch.setattr(sm, "CacheHTTP", FailingCache)
 
-    args = type(
-        "Args",
-        (),
-        {
-            "input": str(idx_path),
-            "out": str(tmp_path / "details.jsonl"),
-            "rate": 100.0,
-            "limit": 0,
-            "ttl": "0s",
-            "no_network": False,
-            "force": False,
-            "changed_only": False,
-            "detail_fetch_state_out": str(detail_state),
-        },
-    )()
-
+    args = make_details_args(
+        idx_path, tmp_path / "details.jsonl", detail_fetch_state_out=detail_state
+    )
     assert sm.cmd_details(args) == 0
-    state = json.loads(detail_state.read_text(encoding="utf-8"))
+    state = read_json(detail_state)
     assert state["run_started_at"]
     assert state["items"][url]["ok"] is False
     assert state["items"][url]["attempted_at"]
@@ -169,16 +112,14 @@ def _run_details(
     if changed_only:
         args.append("--changed-only")
     assert sm.main(args) == 0
-    state = json.loads(paths.DETAIL_FETCH_STATE_JSON.read_text(encoding="utf-8"))
-    return state["items"]
+    return read_json(paths.DETAIL_FETCH_STATE_JSON)["items"]
 
 
 def test_repeated_parse_failure_by_url_and_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
-    url = "https://example.test/ms/1"
-    other = "https://example.test/ms/2"
+    url, other = "https://example.test/ms/1", "https://example.test/ms/2"
     monkeypatch.setattr(sm, "get_client", object)
     monkeypatch.setattr(CacheHTTP, "get", Mock(return_value=("", {"http_status": 200})))
     parse = Mock(return_value={})
@@ -233,82 +174,48 @@ def test_repeated_parse_failure_resets(
 
 def test_changed_only_with_two_urls(monkeypatch, tmp_path: Path):
     monkeypatch.chdir(tmp_path)
-    url1 = "https://example.test/ms/1"
-    url2 = "https://example.test/ms/2"
-    index = [
-        {"name": "A", "url": url1, "cost": 300, "属性": "汎用"},
-        {"name": "B", "url": url2, "cost": 400, "属性": "強襲"},
-    ]
+    url1, url2 = "https://example.test/ms/1", "https://example.test/ms/2"
     idx_path = tmp_path / "index.json"
-    idx_path.write_text(json.dumps(index, ensure_ascii=False), encoding="utf-8")
+    write_json(
+        idx_path,
+        [
+            {"name": "A", "url": url1, "cost": 300, "属性": "汎用"},
+            {"name": "B", "url": url2, "cost": 400, "属性": "強襲"},
+        ],
+    )
 
-    base = """
-    <html><head><title>X</title></head><body>
-      <div id=\"table_hanyou\"><table><thead><tr><th></th><th>LV1</th></tr></thead>
-      <tbody><tr><th>機体HP</th><td>10000</td></tr></tbody></table></div>
-      <h2>コメント</h2><div class=\"plugin-comment\">c1</div>
-    </body></html>
-    """
-    only_comment = base.replace("c1", "c2")
-    changed = base.replace("10000", "11000")
-
-    seq = []
-    # 1st round: url1->200(base), url2->200(base)
-    seq.append((url1, _resp(base, etag="A1")))
-    seq.append((url2, _resp(base, etag="A2")))
-    # 2nd round: url1->200(only_comment), url2->200(changed)
-    seq.append((url1, _resp(only_comment, etag="B1")))
-    seq.append((url2, _resp(changed, etag="B2")))
+    only_comment = _SAMPLE_HTML.replace("初期コメント", "コメント更新")
+    changed = _SAMPLE_HTML.replace("10000", "11000")
+    seq = [
+        # 1st round: url1->200(base), url2->200(base)
+        (url1, _resp(_SAMPLE_HTML, "A1")),
+        (url2, _resp(_SAMPLE_HTML, "A2")),
+        # 2nd round: url1->200(only_comment), url2->200(changed)
+        (url1, _resp(only_comment, "B1")),
+        (url2, _resp(changed, "B2")),
+    ]
 
     def handler(request: httpx.Request) -> httpx.Response:
         url = str(request.url)
-        # Pop first matching scheduled response
         for i, (u, resp) in enumerate(seq):
             if u == url:
                 seq.pop(i)
                 return resp
-        # Default
-        return _resp(base, etag="Z")
+        return _resp(_SAMPLE_HTML, "Z")
 
-    transport = httpx.MockTransport(handler)
-    client = httpx.Client(transport=transport, follow_redirects=True)
-
-    def fake_get_client(*args, **kwargs):
-        return client
-
-    monkeypatch.setattr(sm, "get_client", fake_get_client)
-
-    # Stub parse_details to avoid heavy parsing
-    def fake_parse_details(_text: str):
-        return {1: {"MS名": "Dummy_LV1"}}
-
-    monkeypatch.setattr(sm, "parse_details", fake_parse_details)
-
+    _stub_details_http(monkeypatch, handler)
     out = tmp_path / "details.jsonl"
-    args = type(
-        "Args",
-        (),
-        {
-            "input": str(idx_path),
-            "out": str(out),
-            "rate": 100.0,
-            "limit": 0,
-            "ttl": "0s",
-            "no_network": False,
-            "force": False,
-            "changed_only": True,
-            "detail_fetch_state_out": str(tmp_path / "detail_fetch_state.json"),
-        },
-    )()
+    args = make_details_args(
+        idx_path,
+        out,
+        detail_fetch_state_out=tmp_path / "detail_fetch_state.json",
+        changed_only=True,
+    )
 
     # Run 1: both write -> 2 records
-    rc1 = sm.cmd_details(args)
-    assert rc1 == 0
-    lines1 = out.read_text(encoding="utf-8").splitlines()
-    assert len(lines1) == 2
+    assert sm.cmd_details(args) == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 2
 
     # Run 2: only url2 changed -> 1 record
-    rc2 = sm.cmd_details(args)
-    assert rc2 == 0
-    lines2 = out.read_text(encoding="utf-8").splitlines()
-    assert len(lines2) == 1
+    assert sm.cmd_details(args) == 0
+    assert len(out.read_text(encoding="utf-8").splitlines()) == 1
